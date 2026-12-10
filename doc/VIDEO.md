@@ -8,6 +8,20 @@ it adds a lot of other features similar to those from the C128's VDC, and the C6
 The Viccy-II, as the Viccy before, is using a fixed VGA-defined timing for outputting the video signal.
 This means, that anything defined here just paints pixels onto that frame canvas.
 
+### UltiPET emulator
+
+The UltiPET emulator renders into an optional SDL2 window. It reads the first
+64 KiB of video RAM, implements the text and bitmap colour modes and eight
+sprites, and continues to emulate the register interface without SDL2.
+The output uses an RGB332 palette and scanline-level timing. It is not
+cycle-accurate: horizontal sync is not simulated, compatibility-mode
+automatic vertical positioning is not implemented, and alternate raster
+addresses are approximated at character-row boundaries. TV/PET monitor sync
+signals and the optional 16-sprite configuration are not emulated.
+Run `make -C src test-viccy2` for the renderer and video-memory tests.
+With SDL2 installed, `make -C src test-viccy2-sdl` also exercises the SDL
+framebuffer path; it requires a display or an SDL dummy video driver.
+
 Currently the Viccys support 720x576 at progressive 50Hz or 720x480 at 60 Hz VGA timing. Also, if "TV timing" is selected, "interlace" mode is supported too with half the pixel frequency, and half the vertical resolution. A 12" PET monitor can be used too.
 
 As 80 character with 8 pixel width consume

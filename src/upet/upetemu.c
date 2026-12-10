@@ -117,12 +117,11 @@ int main(int argc, char *argv[])
 
 	video_init(cpu->bus, 1000000/60);
 
-	if (graphlib_init() != 0) {
+	int have_display = graphlib_init() == 0;
+	if (!have_display) {
 		logout(0, "graphlib not found - falling back to curses");
-	} else {
-		// init sdl graphics
-		viccy2_init(&cpu->bus->actx);
 	}
+	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	
 
 	io_init(cpu->bus);	

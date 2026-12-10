@@ -128,6 +128,12 @@ test-upet-keys:
 		upet/test_sdlkeys.c upet/sdlkeys.c pet/petkeys.c sdl/graphlib.c \
 		$$(pkg-config --libs sdl2) -ldl -lncurses && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
 
+test-upet-text:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet $(SDLINCLUDE) -o "$$tmp" \
+		upet/test_sdltext.c upet/sdlkeys.c pet/petkeys.c sdl/graphlib.c \
+		$$(pkg-config --libs sdl2) -ldl -lncurses && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
+
 test-updemo:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet -I../lib65816 -I../lib65816/build $(SDLINCLUDE) \

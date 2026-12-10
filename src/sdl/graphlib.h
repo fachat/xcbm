@@ -44,6 +44,7 @@ typedef uint8_t graphlib_pixel_t;
  * @param pressed  1 when the key is pressed, 0 when released
  * A scancode of -1 indicates that the window lost focus or is closing;
  * release any keys held by the window.
+ * A scancode of -2 marks the end of an event polling batch.
  */
 typedef void (*graphlib_key_callback_t)(int keycode, int scancode, int pressed);
 
@@ -102,6 +103,10 @@ int graphlib_poll_events(void);
  * @param cb  callback function, or NULL.
  */
 void graphlib_set_key_callback(graphlib_key_callback_t cb);
+
+/** Receive UTF-8 text committed by the host keyboard or input method. */
+typedef void (*graphlib_text_callback_t)(const char *text);
+void graphlib_set_text_callback(graphlib_text_callback_t cb);
 
 /**
  * Clean up all resources and close the display window.

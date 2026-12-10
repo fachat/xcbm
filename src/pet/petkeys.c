@@ -57,6 +57,8 @@ extern keytab stop;
 
 #define	KEYTIMER	10000	/* each (simulated) ms */
 #define HOST_KEYS 512
+#define HOST_TEXT_SLOT (HOST_KEYS - 1)
+#define HOST_TEXT_CAPACITY 128
 
 static struct {
 	keytab *key;
@@ -65,6 +67,9 @@ static struct {
 } host_keys[HOST_KEYS];
 static keytab *terminal_key;
 static keytab host_shift_left, host_shift_right;
+static struct { int key, shifted; } text_queue[HOST_TEXT_CAPACITY];
+static unsigned int text_head, text_count;
+static int text_active;
 
 static void update_matrix(void) {
 	int i, j, digit = 0, shifted = 0;
@@ -137,15 +142,34 @@ void key_host_digit_event(int slot, int key, int shifted, int pressed) {
 	}
 	if (key < 0 || key >= 128) return;
 	if (!host_keys[slot].key || host_keys[slot].released)
-		host_keys[slot].seen = host_keys[slot].released = 0;
-	host_keys[slot].key = &ktab[key];
+		key_host_event(slot, key, 1);
+	else
+		host_keys[slot].key = &ktab[key];
 	host_keys[slot].digit_shift = shifted ? 2 : 1;
 	update_matrix();
 }
 
 void key_host_release_all(void) {
 	memset(host_keys, 0, sizeof(host_keys));
+	text_head = text_count = text_active = 0;
 	update_matrix();
+}
+
+void key_host_text(int key, int shifted) {
+	unsigned int tail;
+	if (key < 32 || key > 126) return;
+	if (ktab[key].cnt == 0) {
+		logout(0, "SDL keyboard: ASCII character %d is not mapped", key);
+		return;
+	}
+	if (text_count == HOST_TEXT_CAPACITY) {
+		logout(0, "SDL keyboard text queue is full");
+		return;
+	}
+	tail = (text_head + text_count) % HOST_TEXT_CAPACITY;
+	text_queue[tail].key = key;
+	text_queue[tail].shifted = shifted;
+	text_count++;
 }
 
 void key_exit(void);
@@ -196,6 +220,16 @@ void key_irq(scnt adr) {
 		else if (host_keys[i].key)
 			host_keys[i].seen = 1;
 	}
+	if (text_active) {
+		host_keys[HOST_TEXT_SLOT].key = NULL;
+		text_active = 0;
+	} else if (text_count) {
+		key_host_digit_event(HOST_TEXT_SLOT, text_queue[text_head].key,
+			text_queue[text_head].shifted, 1);
+		text_head = (text_head + 1) % HOST_TEXT_CAPACITY;
+		text_count--;
+		text_active = 1;
+	}
 	update_matrix();
 }
 
@@ -223,6 +257,7 @@ void key_init(BUS *bus) {
 	}
 	memset(host_keys, 0, sizeof(host_keys));
 	terminal_key = NULL;
+	text_head = text_count = text_active = 0;
 
 	alarm_register(&bus->actx, &key_alarm);
 	set_alarm_clock(&key_alarm, 0);

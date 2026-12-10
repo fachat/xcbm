@@ -8,54 +8,93 @@
 /* SDL keycodes for non-printing keys encode their SDL scancode. */
 #define SDL_SPECIAL(scan) (0x40000000 | (scan))
 
-static int shift_left, shift_right, ctrl_left, ctrl_right;
-static int digits[10];
+static int shift_left, shift_right, ctrl_left, ctrl_right, alt_left, alt_right;
+static int pending_key[512], fallback_digits[10];
+static int last_key = -1;
 
-static void update_digits(void) {
+static void update_fallback_digits(void) {
 	static const char shifted[] = ")!@#$%^&*(";
 	int i;
 	for (i = 0; i < 10; i++) {
-		if (digits[i]) {
-			int key = digits[i];
-			if (shift_left || shift_right) key = shifted[key - '0'];
-			key_host_digit_event(i + 30, key, ctrl_left || ctrl_right, 1);
+		int key = fallback_digits[i];
+		if (!key) continue;
+		if (shift_left || shift_right) key = shifted[key - '0'];
+		key_host_digit_event(i + 30, key,
+			(ctrl_left || ctrl_right) && !(alt_left || alt_right), 1);
+	}
+}
+
+static void flush_key(int slot) {
+	if (!pending_key[slot]) return;
+	if (slot >= 30 && slot <= 39 &&
+	    pending_key[slot] >= '0' && pending_key[slot] <= '9') {
+		fallback_digits[slot - 30] = pending_key[slot];
+		update_fallback_digits();
+	} else {
+		key_host_event(slot, pending_key[slot], 1);
+	}
+	pending_key[slot] = 0;
+	if (last_key == slot) last_key = -1;
+}
+
+static void flush_keys(void) {
+	int i;
+	for (i = 0; i < 512; i++) flush_key(i);
+	last_key = -1;
+}
+
+void upet_sdl_text_event(const char *text) {
+	const unsigned char *p = (const unsigned char *)text;
+	int shifted = (ctrl_left || ctrl_right) && !(alt_left || alt_right);
+	if (last_key >= 0) pending_key[last_key] = 0;
+	last_key = -1;
+	while (*p) {
+		if (*p >= 32 && *p <= 126) {
+			key_host_text(*p, shifted);
+		} else if (*p >= 128 && (*p & 0xc0) != 0x80) {
+			logout(0, "SDL keyboard: non-ASCII text is not supported");
 		}
+		p++;
 	}
 }
 
 void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 	int key = -1;
+	if (scancode == -2) {
+		flush_keys();
+		return;
+	}
 	if (scancode == -1) {
 		int i;
-		shift_left = shift_right = ctrl_left = ctrl_right = 0;
-		for (i = 0; i < 10; i++) digits[i] = 0;
+		shift_left = shift_right = ctrl_left = ctrl_right = alt_left = alt_right = 0;
+		for (i = 0; i < 512; i++) pending_key[i] = 0;
+		for (i = 0; i < 10; i++) fallback_digits[i] = 0;
+		last_key = -1;
 		key_host_release_all();
 		return;
 	}
-	if (scancode >= 30 && scancode <= 39) {
-		int i = scancode - 30;
-		if (pressed && keycode >= '0' && keycode <= '9') {
-			digits[i] = keycode;
-			update_digits();
-			return;
-		} else if (!pressed && digits[i]) {
-			digits[i] = 0;
-			key_host_digit_event(scancode, 0, 0, 0);
-			return;
-		}
-	}
+	if (scancode < 0 || scancode >= 511) return;
 	if (scancode == 224 || scancode == 228) {
 		if (scancode == 224) ctrl_left = pressed;
 		else ctrl_right = pressed;
-		update_digits();
+		update_fallback_digits();
+		return;
+	}
+	if (scancode == 226 || scancode == 230) {
+		if (scancode == 226) alt_left = pressed;
+		else alt_right = pressed;
+		update_fallback_digits();
 		return;
 	}
 	if (scancode == 225 || scancode == 229) {
 		if (scancode == 225) shift_left = pressed;
 		else shift_right = pressed;
-		update_digits();
+		update_fallback_digits();
 	}
 	if (!pressed) {
+		flush_key(scancode);
+		if (scancode >= 30 && scancode <= 39)
+			fallback_digits[scancode - 30] = 0;
 		key_host_event(scancode, 0, 0);
 		return;
 	}
@@ -90,6 +129,10 @@ void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 	case SDL_SPECIAL(98): key = '0'; break;
 	case SDL_SPECIAL(99): key = '.'; break;
 	}
-	if (key >= 0)
+	if (key >= 32 && key < 127) {
+		pending_key[scancode] = key;
+		last_key = scancode;
+	} else if (key >= 0) {
 		key_host_event(scancode, key, 1);
+	}
 }

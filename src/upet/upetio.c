@@ -66,8 +66,15 @@ void io_wr(scnt addr, scnt val) {
 		break;
 	case 0x40: 
 		via_wr(&via, addr, val);
+		if ((addr & 15) == VIA_PCR && (val & 0x0c) == 0x0c)
+			viccy2_set_charset((val >> 1) & 1);
 		break;
 	case 0x80:
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
 		viccy2_wr(addr, val);
 		break;
 	default:
@@ -107,6 +114,11 @@ scnt io_rd(scnt addr) {
 	case 0x40:
 		return via_rd(&via, addr);
 	case 0x80:
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
 		return viccy2_rd(addr);
 		break;
 	default:
@@ -122,6 +134,13 @@ scnt io_peek(scnt addr) {
 
 	register uchar a = (addr & 0xf0);
 	switch(a) {
+	case 0x80:
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
+		return viccy2_peek(addr);
 	case 0x10:
                 if (addr & 0x08 == 0) {
                         // e800-e807

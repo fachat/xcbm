@@ -31,6 +31,45 @@ static int vctrl;		// video control
 
 static meminfo_t pet_info[UPETPAGES];
 
+static unsigned int video_window_address(scnt addr) {
+	unsigned int offset = addr & 0xfff;
+	if (vctrl & 0x08)
+		return 0x8000 + ((vidblk & 6) << 11) + offset;
+	return 0x8000 + (vidblk << 11) + (offset & 0x7ff) +
+		((offset & 0x800) ? 0x4000 : 0);
+}
+
+static scnt video_window_read(meminfo_t *inf, scnt addr) {
+	(void)inf;
+	return vram[video_window_address(addr)];
+}
+
+static void video_window_write(meminfo_t *inf, scnt addr, scnt value) {
+	unsigned int offset = addr & 0xfff;
+	unsigned int limit = 0x400 << ((vctrl >> 5) & 3);
+	(void)inf;
+	if (offset >= limit) return;
+	vram[video_window_address(addr)] = value;
+}
+
+static meminfo_t video_window = {
+	0, NULL, NULL, video_window_write, video_window_read,
+	video_window_read, NULL
+};
+
+static void video_window_page9_write(meminfo_t *inf, scnt addr, scnt value) {
+	(void)inf;
+	vram[(0x9000 + ((vidblk & 6) << 11) + (addr & 0xfff)) & 0xffff] = value;
+}
+
+static meminfo_t video_window_page9 = {
+	0, NULL, NULL, video_window_page9_write, NULL, NULL, NULL
+};
+
+uchar *mem_video_ram(void) {
+	return vram;
+}
+
 static bank_t rambank = {
 	"ram",
 	add_mem_trap,
@@ -54,6 +93,10 @@ void setmap(void) {
 
 	for(i=0;i<UPETPAGES;i++) {
 		j = i & 255;
+		cpumap[i].mask = 0;
+		cpumap[i].m_wr = NULL;
+		cpumap[i].m_rd = NULL;
+		cpumap[i].m_peek = NULL;
 
 		if (j < 128) {
 			if (swap) {
@@ -95,9 +138,11 @@ void setmap(void) {
 		
 		// video window
 		if (i == 8 && !(vctrl & 0x04)) {
-			cpumap[i].mask = 0x0800;
-			cpumap[i].comp = 0x0000;
-			cpumap[i].m_wr = wrvid;
+			cpumap[i].inf = &video_window;
+		}
+		if (i == 9 && !(vctrl & 0x04) && (vctrl & 0x60) == 0x60) {
+			video_window_page9.mt_rd = cpumap[i].inf->mt_rd;
+			cpumap[i].inf = &video_window_page9;
 		}
 		// mask/comp flags for I/O area
 		if (i == 14) {
@@ -159,8 +204,8 @@ void inimemvec(void){
 		} else {
 			// media RAM
 			pet_info[i].page=i;
-			pet_info[i].mt_wr=vram+(i-128)*4096;
-			pet_info[i].mt_rd=vram+(i-128)*4096;
+			pet_info[i].mt_wr=vram+(j-128)*4096;
+			pet_info[i].mt_rd=vram+(j-128)*4096;
 			pet_info[i].traplist=NULL;
 			pet_info[i].mf_wr=NULL;
 			pet_info[i].mf_rd=NULL;
@@ -185,7 +230,7 @@ void mem_init() {
 
 	bank = 0;
 
-	vmem_set(vram + 0x9000, 0x0fff);
+	vmem_set(vram + 0x8000, 0x0fff);
 }
 
 void mem_start() {

@@ -109,6 +109,23 @@ emu65816.o : emu65816.c $(DEPDIR)
 
 
 depfiles: $(DEPDIR) 
+
+test-viccy2:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_viccy2.c upet/viccy2.c && "$$tmp"
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_upetmem.c upet/upetmem.c && "$$tmp"
+
+test-viccy2-sdl:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -DVICCY2_USE_SDL -I. $(SDLINCLUDE) -o "$$tmp" \
+		upet/test_viccy2.c upet/viccy2.c sdl/graphlib.c -ldl && "$$tmp"
+
+test-updemo:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -I../lib65816 -I../lib65816/build $(SDLINCLUDE) \
+		-o "$$tmp" upet/test_updemo.c upet/upetmem.c upet/ctrl.c \
+		upet/viccy2.c emu65816.c ../lib65816.a && "$$tmp" ../tests/updemo
  
 $(XCBMLIB):
 	test -d $(XCBMLIB) || mkdir $(XCBMLIB)

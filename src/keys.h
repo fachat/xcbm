@@ -15,5 +15,7 @@ enum {
 	KEY_HOST_STOP, KEY_HOST_SHIFT_LEFT, KEY_HOST_SHIFT_RIGHT
 };
 void key_host_event(int slot, int key, int pressed);
+/* Translate a host digit-row key, overriding host Shift for this key. */
+void key_host_digit_event(int slot, int key, int shifted, int pressed);
 void key_host_release_all(void);
 

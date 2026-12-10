@@ -61,23 +61,35 @@ extern keytab stop;
 static struct {
 	keytab *key;
 	int seen, released;
+	int digit_shift;
 } host_keys[HOST_KEYS];
 static keytab *terminal_key;
 static keytab host_shift_left, host_shift_right;
 
 static void update_matrix(void) {
-	int i, j;
+	int i, j, digit = 0, shifted = 0;
 	memset(prb, 0xff, sizeof(prb));
 	if (terminal_key) {
 		for (j = 0; j < terminal_key->cnt; j++)
 			prb[terminal_key->k[j].row] &= terminal_key->k[j].col;
 	}
 	for (i = 0; i < HOST_KEYS; i++) {
+		if (host_keys[i].key && host_keys[i].digit_shift) {
+			digit = 1;
+			if (host_keys[i].digit_shift == 2) shifted = 1;
+		}
+	}
+	for (i = 0; i < HOST_KEYS; i++) {
 		keytab *k = host_keys[i].key;
+		if (digit && (k == &host_shift_left || k == &host_shift_right))
+			continue;
 		if (k)
 			for (j = 0; j < k->cnt; j++)
 				prb[k->k[j].row] &= k->k[j].col;
 	}
+	if (shifted)
+		for (j = 0; j < host_shift_right.cnt; j++)
+			prb[host_shift_right.k[j].row] &= host_shift_right.k[j].col;
 }
 
 void key_host_event(int slot, int key, int pressed) {
@@ -113,6 +125,21 @@ void key_host_event(int slot, int key, int pressed) {
 			}
 	host_keys[slot].key = k;
 	host_keys[slot].seen = host_keys[slot].released = 0;
+	host_keys[slot].digit_shift = 0;
+	update_matrix();
+}
+
+void key_host_digit_event(int slot, int key, int shifted, int pressed) {
+	if (slot < 0 || slot >= HOST_KEYS) return;
+	if (!pressed) {
+		key_host_event(slot, key, 0);
+		return;
+	}
+	if (key < 0 || key >= 128) return;
+	if (!host_keys[slot].key || host_keys[slot].released)
+		host_keys[slot].seen = host_keys[slot].released = 0;
+	host_keys[slot].key = &ktab[key];
+	host_keys[slot].digit_shift = shifted ? 2 : 1;
 	update_matrix();
 }
 

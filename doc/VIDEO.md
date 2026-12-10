@@ -16,6 +16,9 @@ sprites, and continues to emulate the register interface without SDL2.
 When the SDL window has focus, its keyboard feeds the PET keyboard matrix.
 The host Shift keys act as PET Shift; arrows, Home, Insert, Backspace and
 Delete map to their PET equivalents, and Escape or End maps to STOP.
+On the host digit row, Shift selects the corresponding US-layout punctuation
+character on the PET's top row. Ctrl selects shifted PET digits, and
+Ctrl+Shift selects shifted PET top-row punctuation.
 The existing terminal keyboard input remains available.
 The curses text display mirrors the screen VICCY renders (screen start,
 row stride, 80-column and 50-row modes), up to 25 rows of 90 columns.

@@ -8,11 +8,52 @@
 /* SDL keycodes for non-printing keys encode their SDL scancode. */
 #define SDL_SPECIAL(scan) (0x40000000 | (scan))
 
+static int shift_left, shift_right, ctrl_left, ctrl_right;
+static int digits[10];
+
+static void update_digits(void) {
+	static const char shifted[] = ")!@#$%^&*(";
+	int i;
+	for (i = 0; i < 10; i++) {
+		if (digits[i]) {
+			int key = digits[i];
+			if (shift_left || shift_right) key = shifted[key - '0'];
+			key_host_digit_event(i + 30, key, ctrl_left || ctrl_right, 1);
+		}
+	}
+}
+
 void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 	int key = -1;
 	if (scancode == -1) {
+		int i;
+		shift_left = shift_right = ctrl_left = ctrl_right = 0;
+		for (i = 0; i < 10; i++) digits[i] = 0;
 		key_host_release_all();
 		return;
+	}
+	if (scancode >= 30 && scancode <= 39) {
+		int i = scancode - 30;
+		if (pressed && keycode >= '0' && keycode <= '9') {
+			digits[i] = keycode;
+			update_digits();
+			return;
+		} else if (!pressed && digits[i]) {
+			digits[i] = 0;
+			key_host_digit_event(scancode, 0, 0, 0);
+			return;
+		}
+	}
+	if (scancode == 224 || scancode == 228) {
+		if (scancode == 224) ctrl_left = pressed;
+		else ctrl_right = pressed;
+		update_digits();
+		return;
+	}
+	if (scancode == 225 || scancode == 229) {
+		if (scancode == 225) shift_left = pressed;
+		else shift_right = pressed;
+		update_digits();
 	}
 	if (!pressed) {
 		key_host_event(scancode, 0, 0);

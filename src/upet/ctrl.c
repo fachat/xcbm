@@ -41,7 +41,6 @@ void ctrl_wr(scnt adr, scnt val) {
 		r3_speed = val & 0x03;
 		cpu_set_speed_mode(r3_speed);
 		break;
-	case 4: 
 	case 5:
 		r4_vidblk = val & 0x07;
 		mem_set_vidblk(r4_vidblk);
@@ -69,7 +68,6 @@ scnt ctrl_rd(scnt adr) {
 		return r2_bank;
 	case 3:
 		return r3_speed;
-	case 4:
 	case 5:
 		return r4_vidblk;
 	case 7:

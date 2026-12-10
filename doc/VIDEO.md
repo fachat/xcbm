@@ -18,6 +18,8 @@ cycle-accurate: horizontal sync is not simulated, compatibility-mode
 automatic vertical positioning is not implemented, and alternate raster
 addresses are approximated at character-row boundaries. TV/PET monitor sync
 signals and the optional 16-sprite configuration are not emulated.
+The display window starts at x = r38*8 - 24 and y = r39 + 8, so the reset
+values (r38=8, r39=80) centre a 40x25 text screen in the 720x576 frame.
 Run `make -C src test-viccy2` for the renderer and video-memory tests.
 With SDL2 installed, `make -C src test-viccy2-sdl` also exercises the SDL
 framebuffer path; it requires a display or an SDL dummy video driver.

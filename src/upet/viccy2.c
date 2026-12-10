@@ -100,8 +100,10 @@ static void render_line(unsigned int y) {
 	int yscale = (regs[8] & 3) == 3 ? 1 : 2;
 	int columns = regs[1] * (((regs[32] & 0x80) && xscale == 1) ? 2 : 1);
 	int height = (regs[9] & 15) + 1;
-	int left = (regs[38] & 0x7f) * 8;
-	int top = regs[39];
+	/* offsets chosen so that the reset values (r38=8, r39=80) centre a
+	 * 640x400 display in the 720x576 frame */
+	int left = (regs[38] & 0x7f) * 8 - 24;
+	int top = regs[39] + 8;
 	int screen_width = columns * 8 * xscale;
 	int screen_height = regs[6] * height * yscale;
 	int mode = regs[32] & 7;
@@ -283,7 +285,6 @@ static uchar *register_ptr(unsigned int n) {
 		if (regs[63] == 6 && n < 72) return &sprite_colours[n - 64];
 		return NULL;
 	}
-	if (n == 5) n = 1;
 	if ((regs[40] & 1) && (n == 12 || n == 13)) return &alternate[n - 12];
 	if ((regs[40] & 1) && (n == 20 || n == 21)) return &alternate[n - 18];
 	if ((regs[40] & 1) && n == 25) return &alternate[4];
@@ -319,7 +320,7 @@ void viccy2_wr(scnt addr, scnt val) {
 	else if (port == 1 || port == 3) {
 		write_register(index_reg, val);
 		if (port == 3) index_reg = (index_reg + 1) & 0x7f;
-	} else if (port < 96 && (regs[32] & 0x40)) write_register(port, val);
+	} else if (port < 96 && (regs[32] & 0x40)) write_register(port == 5 ? 1 : port, val);
 }
 
 scnt viccy2_peek(scnt addr) {
@@ -327,7 +328,7 @@ scnt viccy2_peek(scnt addr) {
 	if (port == 0) return 0x80;
 	if (port == 2) return index_reg;
 	if (port == 1 || port == 3) return read_register(index_reg);
-	if (port < 96 && (regs[32] & 0x40)) return read_register(port);
+	if (port < 96 && (regs[32] & 0x40)) return read_register(port == 5 ? 1 : port);
 	return 0xff;
 }
 

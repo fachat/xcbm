@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "types.h"
@@ -34,6 +35,9 @@ static void put(int reg, int value) {
 	viccy2_wr(1, value);
 }
 
+/* r38=3, r39=0 put the display origin at x=0, y=8 */
+#define AT(i) pixels[8 * GRAPHLIB_WIDTH + (i)]
+
 static int get(int reg) {
 	viccy2_wr(0, reg);
 	return viccy2_rd(1);
@@ -66,7 +70,7 @@ static void setup(alarm_context_t *ctx) {
 	put(28, 0xe0);
 	put(33, 0x43);
 	put(34, 5);
-	put(38, 0);
+	put(38, 3);
 	put(39, 0);
 	for (i = 0; i < 16; i++) put(64 + i, 0x10 + i);
 	memory[0x8000] = 1;
@@ -108,53 +112,53 @@ static void test_text_modes(void) {
 #ifndef VICCY2_USE_SDL
 	assert(updates == 1);
 #endif
-	assert(pixels[0] == 0x11 && pixels[1] == 0x12);
-	assert(pixels[8] == 0x15);
+	assert(AT(0) == 0x11 && AT(1) == 0x12);
+	assert(AT(8) == 0x15);
 	put(32, 0x11);
 	memory[0xc000] = 0x86;
 	memory[0xf010] = 0x40;
 	tick(&ctx);
-	assert(pixels[0] == 0x12 && pixels[1] == 0x16);
+	assert(AT(0) == 0x12 && AT(1) == 0x16);
 	viccy2_set_charset(1);
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[1] == 0x12);
+	assert(AT(0) == 0x16 && AT(1) == 0x12);
 	viccy2_set_charset(0);
 	put(32, 0x14);
 	memory[0xc000] = 0x76;
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[1] == 0x17);
+	assert(AT(0) == 0x16 && AT(1) == 0x17);
 	put(32, 0x15);
 	memory[0xc000] = 0x26;
 	memory[0xe010] = 0x1b;
 	tick(&ctx);
-	assert(pixels[0] == 0x12 && pixels[2] == 0x13);
-	assert(pixels[4] == 0x14 && pixels[6] == 0x16);
+	assert(AT(0) == 0x12 && AT(2) == 0x13);
+	assert(AT(4) == 0x14 && AT(6) == 0x16);
 	put(32, 0x11);
 	memory[0xc000] = 0x26;
 	memory[0xe010] = 0;
 	put(29, 0);
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[7] == 0x16);
+	assert(AT(0) == 0x16 && AT(7) == 0x16);
 	memory[0xc000] = 0x46;
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[7] == 0x16);
+	assert(AT(0) == 0x16 && AT(7) == 0x16);
 	memory[0xc000] = 6;
 	put(14, 0x80);
 	put(15, 0);
 	put(10, 0);
 	put(11, 1);
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[7] == 0x16);
+	assert(AT(0) == 0x16 && AT(7) == 0x16);
 	put(10, 0x20);
 	put(32, 0x15);
 	memory[0xc000] = 0x26;
 	memory[0xe010] = 0x1b;
 	put(25, 1);
 	tick(&ctx);
-	assert(pixels[0] == 0x12 && pixels[3] == 0x13);
+	assert(AT(0) == 0x12 && AT(3) == 0x13);
 	viccy2_set_control(0x80);
 	tick(&ctx);
-	assert(pixels[0] == 0x15);
+	assert(AT(0) == 0x15);
 }
 
 static void test_bitmap_and_sprite(void) {
@@ -163,40 +167,40 @@ static void test_bitmap_and_sprite(void) {
 	memory[0x8000] = 0x80;
 	put(32, 0x12);
 	tick(&ctx);
-	assert(pixels[0] == 0x11 && pixels[1] == 0x12);
+	assert(AT(0) == 0x11 && AT(1) == 0x12);
 	memory[0xc000] = 0x76;
 	put(32, 0x13);
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[1] == 0x12);
+	assert(AT(0) == 0x16 && AT(1) == 0x12);
 	put(32, 0x16);
 	tick(&ctx);
-	assert(pixels[0] == 0x16 && pixels[1] == 0x17);
+	assert(AT(0) == 0x16 && AT(1) == 0x17);
 	put(32, 0x17);
 	memory[0x8000] = 0x1b;
 	memory[0xc000] = 0x76;
 	tick(&ctx);
-	assert(pixels[0] == 0x17 && pixels[2] == 0x13);
-	assert(pixels[4] == 0x14 && pixels[6] == 0x16);
+	assert(AT(0) == 0x17 && AT(2) == 0x13);
+	assert(AT(4) == 0x14 && AT(6) == 0x16);
 	put(32, 0x10);
 	memory[0x8000] = 1;
 	put(63, 6);
 	put(64, 9);
 	put(63, 4);
-	put(64, 0); put(65, 0); put(66, 0); put(67, 1);
+	put(64, 0); put(65, 8); put(66, 0); put(67, 1);
 	memory[0x97f8] = 1;
 	memory[0x8040] = 0x80;
 	tick(&ctx);
-	assert(pixels[0] == 0x19 && (get(45) & 1));
+	assert(AT(0) == 0x19 && (get(45) & 1));
 	put(67, 0x11);
 	tick(&ctx);
-	assert(pixels[0] == 0x11);
+	assert(AT(0) == 0x11);
 }
 
 static void test_raster_split(void) {
 	alarm_context_t ctx;
 	setup(&ctx);
 	put(6, 3);
-	put(30, 1);
+	put(30, 9);
 	put(31, 0);
 	put(40, 1);
 	put(12, 0x81);
@@ -205,9 +209,9 @@ static void test_raster_split(void) {
 	memory[0x8100] = 2;
 	memory[0xe020] = 0x40;
 	tick(&ctx);
-	assert(pixels[0] == 0x11 && pixels[1] == 0x12);
-	assert(pixels[GRAPHLIB_WIDTH] == 0x12 &&
-	       pixels[GRAPHLIB_WIDTH + 1] == 0x11);
+	assert(AT(0) == 0x11 && AT(1) == 0x12);
+	assert(AT(GRAPHLIB_WIDTH) == 0x12 &&
+	       AT(GRAPHLIB_WIDTH + 1) == 0x11);
 
 	alarm_context_init(&ctx, "headless");
 	viccy2_init(&ctx, memory, 0);
@@ -216,6 +220,31 @@ static void test_raster_split(void) {
 	assert(irq && (get(36) & 1));
 	put(36, 1);
 	assert(!irq);
+}
+
+static void test_defaults(void) {
+	alarm_context_t ctx;
+	int x, y, first_x = -1, first_y = -1, last_x = 0, last_y = 0;
+	memset(memory, 0, sizeof(memory));
+	memset(pixels, 0, GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT * sizeof(*pixels));
+	alarm_context_init(&ctx, "defaults");
+	viccy2_init(&ctx, memory, 1);
+	put(34, 5);
+	put(5, 0);
+	assert(get(1) == 40);
+	tick(&ctx);
+	tick(&ctx);
+	/* default 40x25 text display is centred; border colour 5 is outside */
+	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
+		for (x = 0; x < GRAPHLIB_WIDTH; x++)
+			if (pixels[y * GRAPHLIB_WIDTH + x] != pixels[0]) {
+				if (first_x < 0 || x < first_x) first_x = x;
+				if (first_y < 0) first_y = y;
+				last_x = x; last_y = y;
+			}
+	assert(first_x > 0 && first_y > 0);
+	assert(abs(first_x - (GRAPHLIB_WIDTH - 1 - last_x)) <= 1);
+	assert(abs(first_y - (GRAPHLIB_HEIGHT - 1 - last_y)) <= 1);
 }
 
 int main(void) {
@@ -228,6 +257,7 @@ int main(void) {
 	test_text_modes();
 	test_bitmap_and_sprite();
 	test_raster_split();
+	test_defaults();
 #ifdef VICCY2_USE_SDL
 	graphlib_cleanup();
 #endif

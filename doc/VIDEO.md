@@ -14,15 +14,22 @@ The UltiPET emulator renders into an optional SDL2 window. It reads the first
 64 KiB of video RAM, implements the text and bitmap colour modes and eight
 sprites, and continues to emulate the register interface without SDL2.
 The output uses an RGB332 palette and scanline-level timing. It is not
-cycle-accurate: horizontal sync is not simulated, compatibility-mode
+cycle-accurate: sync status is approximate, compatibility-mode
 automatic vertical positioning is not implemented, and alternate raster
 addresses are approximated at character-row boundaries. TV/PET monitor sync
 signals and the optional 16-sprite configuration are not emulated.
 The display window starts at x = r38*8 - 24 and y = r39 + 8, so the reset
 values (r38=8, r39=80) centre a 40x25 text screen in the 720x576 frame.
+Raster counters and sprite coordinates use the unshifted video coordinates.
+CPU speed selection controls the ratio between CPU and peripheral clocks;
+VRAM wait states are not modelled.
 Run `make -C src test-viccy2` for the renderer and video-memory tests.
 With SDL2 installed, `make -C src test-viccy2-sdl` also exercises the SDL
-framebuffer path; it requires a display or an SDL dummy video driver.
+framebuffer path; for a headless run use
+`DISPLAY=:dummy SDL_VIDEODRIVER=dummy make -C src test-viccy2-sdl`.
+After building lib65816, `make -C src test-updemo` runs the committed demo
+headlessly with a synthetic font, a minimal IRQ handler, and shortened waits.
+Rebuild the demo with `cd tests && xa -w -XMASM -XCA65 -o updemo updemo.a65`.
 
 Currently the Viccys support 720x576 at progressive 50Hz or 720x480 at 60 Hz VGA timing. Also, if "TV timing" is selected, "interlace" mode is supported too with half the pixel frequency, and half the vertical resolution. A 12" PET monitor can be used too.
 

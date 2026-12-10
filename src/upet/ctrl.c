@@ -10,6 +10,7 @@
 #include "alarm.h"
 #include "bus.h"
 #include "cpu.h"
+#include "emu65816.h"
 #include "mem.h"
 #include "upetvideo.h"
 #include "viccy2.h"
@@ -38,7 +39,7 @@ void ctrl_wr(scnt adr, scnt val) {
 		break;
 	case 3:
 		r3_speed = val & 0x03;
-		// TODO: set max speed
+		cpu_set_speed_mode(r3_speed);
 		break;
 	case 4: 
 	case 5:

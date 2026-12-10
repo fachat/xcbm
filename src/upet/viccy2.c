@@ -18,7 +18,7 @@ static int have_display;
 static uchar regs[96], palette[32], sprites[32], sprite_colours[8];
 static uchar alternate[5];
 static uchar index_reg, control, charset;
-static unsigned int rline, frame, line_fraction, raster_match;
+static unsigned int rline, current_line, frame, line_fraction, raster_match, split_line;
 static int split, irq_state;
 
 /* RGB332 approximations of the VDC reset palette. */
@@ -100,10 +100,9 @@ static void render_line(unsigned int y) {
 	int yscale = (regs[8] & 3) == 3 ? 1 : 2;
 	int columns = regs[1] * (((regs[32] & 0x80) && xscale == 1) ? 2 : 1);
 	int height = (regs[9] & 15) + 1;
-	/* offsets chosen so that the reset values (r38=8, r39=80) centre a
-	 * 640x400 display in the 720x576 frame */
+	/* Centre the reset 640-pixel display within the framebuffer. */
 	int left = (regs[38] & 0x7f) * 8 - 24;
-	int top = regs[39] + 8;
+	int top = regs[39];
 	int screen_width = columns * 8 * xscale;
 	int screen_height = regs[6] * height * yscale;
 	int mode = regs[32] & 7;
@@ -111,7 +110,8 @@ static void render_line(unsigned int y) {
 	unsigned int base = address(&regs[12]), attrbase = address(&regs[20]);
 	int video_row_origin = 0, attr_row_origin = 0;
 	uchar hscroll = regs[25];
-	uchar *dest = pixbuf + y * GRAPHLIB_WIDTH;
+	unsigned int lines = (regs[8] & 0x40) ? 480 : 576;
+	uchar *dest = pixbuf + ((y + 8) % lines) * GRAPHLIB_WIDTH;
 	uchar foreground[GRAPHLIB_WIDTH] = {0};
 	uchar border[GRAPHLIB_WIDTH];
 
@@ -120,8 +120,8 @@ static void render_line(unsigned int y) {
 		if (regs[40] & 0x20)
 			mode = ((regs[40] >> 2) & 1) |
 			       (regs[40] & 2) | ((regs[40] >> 1) & 4);
-		if ((int)raster_match > top) {
-			video_row_origin = ((int)raster_match - top) / yscale / height;
+		if ((int)split_line > top) {
+			video_row_origin = ((int)split_line - top) / yscale / height;
 			attr_row_origin = video_row_origin;
 		}
 		if (regs[40] & 0x80) base = address(&alternate[0]);
@@ -138,7 +138,7 @@ static void render_line(unsigned int y) {
 	    sy >= 0 && sy < screen_height) {
 		line = sy / yscale;
 		if (split && (regs[41] & 0x80))
-			line += (regs[41] & 15) - (((int)raster_match - top) / yscale % height);
+			line += (regs[41] & 15) - (((int)split_line - top) / yscale % height);
 		line += regs[24] & 15;
 		if (line < 0) line = 0;
 		row = line / height;
@@ -209,7 +209,8 @@ static void render_line(unsigned int y) {
 			if ((regs[8] & 3) < 2 && (sy & 1)) {
 				dest[x] = 0;
 			} else if (mc) {
-				bit = (bits >> (6 - (pixel & ~1))) & 3;
+				bit = pixel < (regs[22] & 15) ?
+					(bits >> (6 - (pixel & ~1))) & 3 : 0;
 				if (bit == 1) bg = regs[33] & 15;
 				else if (bit == 2) bg = regs[33] >> 4;
 				else if (bit == 3) bg = fg;
@@ -230,9 +231,11 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 	unsigned int lines = (regs[8] & 0x40) ? 480 : 576;
 	unsigned int rate = (regs[8] & 0x40) ? 60 : 50;
 	(void)current;
+	current_line = rline;
 	if (rline == raster_match) {
 		regs[36] |= 1;
 		split = 1;
+		split_line = rline;
 		update_irq();
 	}
 	render_line(rline);
@@ -268,7 +271,7 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	regs[32] = 0x90; regs[38] = 8; regs[39] = 80;
 	regs[42] = 0x97;
 	index_reg = control = charset = 0;
-	rline = frame = line_fraction = raster_match = 0;
+	rline = current_line = frame = line_fraction = raster_match = split_line = 0;
 	split = irq_state = 0;
 	vram = memory;
 	have_display = display_available;
@@ -305,10 +308,14 @@ static void write_register(unsigned int n, uchar value) {
 
 static scnt read_register(unsigned int n) {
 	uchar *p = register_ptr(n);
-	if (n == 30) return rline & 0xff;
-	if (n == 31) return (rline >> 8) & 3;
+	if (n == 30) return current_line & 0xff;
+	if (n == 31) return (current_line >> 8) & 3;
 	if (n == 36) return regs[36] | ((regs[35] & regs[36] & 15) ? 0x80 : 0);
-	if (n == 37) return 0;
+	if (n == 37) {
+		CLOCK now = v2_alarm.context->clk;
+		return (v2_alarm.clk > now && v2_alarm.clk - now <= 4 ? 0x40 : 0) |
+		       (current_line < 4 ? 0x20 : 0);
+	}
 	if (!p) return 0xff;
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) return *p ^ 0x80;
 	return *p;

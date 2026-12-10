@@ -1695,6 +1695,9 @@ sreg	.(
 	.)
 
 clrviccy .(
+	ldx #VCCY_REGWIN_SEL
+	lda #VCCY_REGWIN_SPRITES
+	jsr sreg
 	lda #0
 	ldx #VCCY_SPRT_BASE_0 + SPRT_CTRL
 	jsr sreg
@@ -1711,6 +1714,9 @@ clrviccy .(
 	ldx #VCCY_SPRT_BASE_6 + SPRT_CTRL
 	jsr sreg
 	ldx #VCCY_SPRT_BASE_7 + SPRT_CTRL
+	jsr sreg
+	ldx #VCCY_REGWIN_SEL
+	lda #VCCY_REGWIN_PALETTE
 	jsr sreg
 
 &resetviccy

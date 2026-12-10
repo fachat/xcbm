@@ -131,8 +131,21 @@ static void test_text_modes(void) {
 	memory[0xc000] = 0x26;
 	memory[0xe010] = 0x1b;
 	tick(&ctx);
-	assert(AT(0) == 0x12 && AT(2) == 0x13);
-	assert(AT(4) == 0x14 && AT(6) == 0x16);
+	assert(AT(0) == 0x12 && AT(1) == 0x12);
+	assert(AT(2) == 0x13 && AT(3) == 0x13);
+	assert(AT(4) == 0x14 && AT(5) == 0x14);
+	assert(AT(6) == 0x16 && AT(7) == 0x16);
+	put(8, 3);
+	tick(&ctx);
+	assert(AT(2) == 0x12 && AT(3) == 0x12);
+	assert(AT(4) == 0x13 && AT(7) == 0x13);
+	assert(AT(8) == 0x14 && AT(11) == 0x14);
+	assert(AT(12) == 0x16 && AT(15) == 0x16);
+	put(8, 0x83);
+	put(22, 5);
+	tick(&ctx);
+	assert(AT(4) == 0x14 && AT(5) == 0x12 && AT(6) == 0x12);
+	put(22, 8);
 	put(32, 0x11);
 	memory[0xc000] = 0x26;
 	memory[0xe010] = 0;
@@ -186,7 +199,7 @@ static void test_bitmap_and_sprite(void) {
 	put(63, 6);
 	put(64, 9);
 	put(63, 4);
-	put(64, 0); put(65, 8); put(66, 0); put(67, 1);
+	put(64, 0); put(65, 0); put(66, 0); put(67, 1);
 	memory[0x97f8] = 1;
 	memory[0x8040] = 0x80;
 	tick(&ctx);
@@ -194,13 +207,22 @@ static void test_bitmap_and_sprite(void) {
 	put(67, 0x11);
 	tick(&ctx);
 	assert(AT(0) == 0x11);
+	put(46, 3);
+	put(47, 4);
+	memory[0x8040] = 0x1b;
+	put(67, 0x49);
+	tick(&ctx);
+	assert(AT(0) == 0x11 && AT(1) == 0x12);
+	assert(AT(2) == 0x13 && AT(3) == 0x13);
+	assert(AT(4) == 0x19 && AT(5) == 0x19);
+	assert(AT(6) == 0x14 && AT(7) == 0x14);
 }
 
 static void test_raster_split(void) {
 	alarm_context_t ctx;
 	setup(&ctx);
 	put(6, 3);
-	put(30, 9);
+	put(30, 1);
 	put(31, 0);
 	put(40, 1);
 	put(12, 0x81);
@@ -220,6 +242,51 @@ static void test_raster_split(void) {
 	assert(irq && (get(36) & 1));
 	put(36, 1);
 	assert(!irq);
+}
+
+static void next_line(alarm_context_t *ctx) {
+	assert(ctx->next_alarm && ctx->next_alarm->clk > ctx->clk);
+	advance_clock(ctx, ctx->next_alarm->clk - ctx->clk);
+}
+
+static void test_raster_coordinates_and_sync(void) {
+	alarm_context_t ctx;
+	int i;
+	setup(&ctx);
+	put(6, 2);
+	put(39, 10);
+	put(30, 10);
+	put(35, 1);
+	memory[0x8001] = 1;
+	for (i = 0; i <= 10; i++) next_line(&ctx);
+	assert(irq && get(30) == 10 && get(31) == 0);
+	assert(pixels[18 * GRAPHLIB_WIDTH] == 0x11);
+	assert(pixels[10 * GRAPHLIB_WIDTH] == 0x15);
+	put(26, 0x62);
+	advance_clock(&ctx, ctx.next_alarm->clk - ctx.clk - 5);
+	assert(!(get(37) & 0x40));
+	advance_clock(&ctx, 1);
+	assert(get(37) & 0x40);
+	next_line(&ctx);
+	assert(!(get(37) & 0x40));
+	assert(pixels[19 * GRAPHLIB_WIDTH] == 0x16);
+}
+
+static void test_split_match_latched(void) {
+	alarm_context_t ctx;
+	int i;
+	setup(&ctx);
+	put(6, 20);
+	put(30, 10);
+	put(40, 1);
+	put(12, 0x81);
+	put(13, 0);
+	put(40, 0x80);
+	memory[0x8101] = 1;
+	for (i = 0; i <= 10; i++) next_line(&ctx);
+	put(30, 30);
+	next_line(&ctx);
+	assert(AT(11 * GRAPHLIB_WIDTH) == 0x11);
 }
 
 static void test_defaults(void) {
@@ -257,6 +324,8 @@ int main(void) {
 	test_text_modes();
 	test_bitmap_and_sprite();
 	test_raster_split();
+	test_raster_coordinates_and_sync();
+	test_split_match_latched();
 	test_defaults();
 #ifdef VICCY2_USE_SDL
 	graphlib_cleanup();

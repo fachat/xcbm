@@ -20,6 +20,8 @@ static uchar alternate[5];
 static uchar index_reg, control, charset;
 static unsigned int rline, current_line, frame, line_fraction, raster_match, split_line;
 static int split, irq_state;
+/* Character position advances independently of changes to the vertical pixel scale. */
+static int display_started, display_row, display_line, display_phase;
 
 /* RGB332 approximations of the VDC reset palette. */
 static const uchar default_palette[16] = {
@@ -115,6 +117,19 @@ static void render_line(unsigned int y) {
 	uchar foreground[GRAPHLIB_WIDTH] = {0};
 	uchar border[GRAPHLIB_WIDTH];
 
+	if (y == 0) display_started = 0;
+	if ((int)y == top) {
+		display_started = 1;
+		display_row = display_line = display_phase = 0;
+	}
+	if (display_started && display_phase >= yscale) {
+		display_phase = 0;
+		if (++display_line >= height) {
+			display_line = 0;
+			display_row++;
+		}
+	}
+
 	if (split) {
 		if (regs[40] & 0x10) altpal = 1;
 		if (regs[40] & 0x20)
@@ -133,10 +148,10 @@ static void render_line(unsigned int y) {
 
 	memset(border, 1, sizeof(border));
 	memset(dest, colour(regs[34], altpal), GRAPHLIB_WIDTH);
-	sy = (int)y - top;
+	sy = (display_row * height + display_line) * yscale + display_phase;
 	if (vram && (regs[32] & 0x10) && !(control & 0x80) &&
-	    sy >= 0 && sy < screen_height) {
-		line = sy / yscale;
+	    display_started && display_row < regs[6]) {
+		line = display_row * height + display_line;
 		if (split && (regs[41] & 0x80))
 			line += (regs[41] & 15) - (((int)split_line - top) / yscale % height);
 		line += regs[24] & 15;
@@ -206,7 +221,7 @@ static void render_line(unsigned int y) {
 				reverse = !reverse;
 			if (regs[24] & 0x40) reverse = !reverse;
 			if (reverse) bits ^= 0xff;
-			if ((regs[8] & 3) < 2 && (sy & 1)) {
+			if ((regs[8] & 3) < 2 && display_phase) {
 				dest[x] = 0;
 			} else if (mc) {
 				bit = pixel < (regs[22] & 15) ?
@@ -225,6 +240,13 @@ static void render_line(unsigned int y) {
 	}
 	if (vram && !(control & 0x80))
 		render_sprites(y, dest, foreground, border, xscale, yscale);
+	if (display_started && ++display_phase >= yscale) {
+		display_phase = 0;
+		if (++display_line >= height) {
+			display_line = 0;
+			display_row++;
+		}
+	}
 }
 
 static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
@@ -273,6 +295,7 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	index_reg = control = charset = 0;
 	rline = current_line = frame = line_fraction = raster_match = split_line = 0;
 	split = irq_state = 0;
+	display_started = display_row = display_line = display_phase = 0;
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;

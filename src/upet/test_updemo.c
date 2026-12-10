@@ -24,7 +24,7 @@ static jmp_buf finished;
 static int selected, mode3, mode3_exit, scroll_writes, mc_writes, later_writes;
 static int mode3_seen, display_frames;
 static int frame_irq_mask, scroll_frames, scroll_incomplete, row50_frames;
-static int multicolour_frames;
+static int multicolour_frames, row50_glyph_frames;
 static alarm_t stop_alarm;
 FILE *flog;
 void timer_handler(word32 timestamp);
@@ -59,6 +59,15 @@ void graphlib_update(void) {
 	if ((frame_irq_mask & 7) == 7) scroll_frames++;
 	else if ((frame_irq_mask & 6) == 6) scroll_incomplete++;
 	if ((frame_irq_mask & 24) == 24) row50_frames++;
+	if ((frame_irq_mask & 24) == 24) {
+		int x, y, matches = 1;
+		for (y = 0; y < 8; y++) {
+			const uchar *row = pixels + (329 + y + 8) * GRAPHLIB_WIDTH + 48 + 13 * 8;
+			for (x = 0; x < 8; x++)
+				if (row[x] != (x == y ? 0x5c : 0)) matches = 0;
+		}
+		row50_glyph_frames += matches;
+	}
 	if (!memcmp(cell, expected, sizeof(expected))) multicolour_frames++;
 	frame_irq_mask = 0;
 }
@@ -148,6 +157,8 @@ int main(int argc, char **argv) {
 	setbyt(0xfffc, 0x10); setbyt(0xfffd, 0x04);
 	setbyt(0xfffe, 0x00); setbyt(0xffff, 0xff);
 	memset(mem_video_ram(), 0x1b, 0x2000);
+	for (i = 0; i < 8; i++) mem_video_ram()[0x350 + i] = 0x80 >> i;
+	mem_video_ram()[0x358] = 0;
 
 	cpu = cpu_init("demo-test", 1000000, 20, 0, UPETPAGESMASK);
 	{
@@ -170,13 +181,13 @@ int main(int argc, char **argv) {
 	if (!setjmp(finished)) cpu_run();
 	fprintf(stderr, "frames=%d multicolour=%d scroll=%d 50-row=%d exits=%d later=%d\n",
 	       display_frames, mc_writes, scroll_writes, mode3, mode3_exit, later_writes);
-	fprintf(stderr, "complete scroll frames=%d incomplete=%d 50-row frames=%d multicolour frames=%d\n",
-		scroll_frames, scroll_incomplete, row50_frames, multicolour_frames);
+	fprintf(stderr, "complete scroll frames=%d incomplete=%d 50-row frames=%d glyph=%d multicolour frames=%d\n",
+		scroll_frames, scroll_incomplete, row50_frames, row50_glyph_frames, multicolour_frames);
 	assert(display_frames >= 100);
 	assert(mc_writes >= 3 && scroll_writes >= 3);
 	assert(mode3 >= 3 && mode3_exit >= 3 && later_writes >= 3);
 	assert(scroll_frames >= 20 && scroll_incomplete <= 2);
-	assert(row50_frames >= 20 && multicolour_frames >= 20);
+	assert(row50_frames >= 20 && row50_glyph_frames >= 20 && multicolour_frames >= 20);
 	puts("updemo integration test passed");
 	return 0;
 }

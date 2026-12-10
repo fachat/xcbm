@@ -249,6 +249,49 @@ static void next_line(alarm_context_t *ctx) {
 	advance_clock(ctx, ctx->next_alarm->clk - ctx->clk);
 }
 
+static void test_midframe_resolution_switch(void) {
+	alarm_context_t ctx;
+	int y;
+	setup(&ctx);
+	put(8, 0x80);
+	put(6, 3);
+	put(9, 7);
+	put(23, 7);
+	memory[0x8001] = 2;
+	memory[0x8002] = 3;
+	for (y = 0; y < 8; y++) {
+		memory[0xe010 + y] = 0x80;
+		memory[0xe020 + y] = 0x40;
+		memory[0xe030 + y] = 0x20;
+	}
+	for (y = 0; y < 16; y++) next_line(&ctx);
+	put(8, 0x83);
+	for (y = 0; y < 8; y++) next_line(&ctx);
+	put(8, 0x80);
+	for (y = 0; y < 16; y++) next_line(&ctx);
+	for (y = 0; y < 16; y++)
+		assert(AT(y * GRAPHLIB_WIDTH) == (y % 2 ? 0 : 0x11));
+	for (y = 16; y < 24; y++) {
+		assert(AT(y * GRAPHLIB_WIDTH) == 0x12);
+		assert(AT(y * GRAPHLIB_WIDTH + 1) == 0x11);
+	}
+	for (y = 24; y < 40; y++)
+		assert(AT(y * GRAPHLIB_WIDTH + 2) == (y % 2 ? 0 : 0x11));
+
+	setup(&ctx);
+	put(8, 0x80);
+	put(9, 1);
+	put(23, 1);
+	memory[0xe010] = 0x80;
+	memory[0xe011] = 0x40;
+	next_line(&ctx);
+	put(8, 0x83);
+	next_line(&ctx);
+	assert(AT(0) == 0x11);
+	assert(AT(GRAPHLIB_WIDTH) == 0x12);
+	assert(AT(GRAPHLIB_WIDTH + 1) == 0x11);
+}
+
 static void test_raster_coordinates_and_sync(void) {
 	alarm_context_t ctx;
 	int i;
@@ -325,6 +368,7 @@ int main(void) {
 	test_bitmap_and_sprite();
 	test_raster_split();
 	test_raster_coordinates_and_sync();
+	test_midframe_resolution_switch();
 	test_split_match_latched();
 	test_defaults();
 #ifdef VICCY2_USE_SDL

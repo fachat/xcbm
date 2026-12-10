@@ -50,7 +50,7 @@ void ctrl_wr(scnt adr, scnt val) {
 		r0_vid = val;
 		mem_set_vctrl(r0_vid);
 		viccy2_set_control(r0_vid);
-		vset_width((r0_vid & 0x02) ? 80 : 40);
+		break;
 	default:
 		break;
 	}

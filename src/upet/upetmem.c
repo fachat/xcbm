@@ -50,7 +50,6 @@ static void video_window_write(meminfo_t *inf, scnt addr, scnt value) {
 	(void)inf;
 	if (offset >= limit) return;
 	vram[video_window_address(addr)] = value;
-	if (offset < 0x800) wrvid(offset, value);
 }
 
 static meminfo_t video_window = {

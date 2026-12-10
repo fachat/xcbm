@@ -332,6 +332,48 @@ static void test_split_match_latched(void) {
 	assert(AT(11 * GRAPHLIB_WIDTH) == 0x11);
 }
 
+static const uchar *text_seen;
+static int text_frames;
+static uchar text_copy[VICCY2_TEXT_ROWS * VICCY2_TEXT_COLS];
+
+static void text_cb(const uchar *cells) {
+	memcpy(text_copy, cells, sizeof(text_copy));
+	text_seen = text_copy;
+	text_frames++;
+}
+
+static void run_frame(alarm_context_t *ctx) {
+	int n = text_frames, i;
+	for (i = 0; i < 600 && text_frames == n; i++) next_line(ctx);
+	assert(text_frames == n + 1);
+}
+
+static void test_text_callback(void) {
+	alarm_context_t ctx;
+	setup(&ctx);
+	viccy2_set_text_callback(text_cb);
+	put(1, 2);
+	put(6, 2);
+	put(12, 0x90);
+	put(13, 0);
+	memory[0x9000] = 1; memory[0x9001] = 2;
+	memory[0x9002] = 3; memory[0x9003] = 4;
+	run_frame(&ctx);
+	run_frame(&ctx);
+	assert(text_seen[0] == 1 && text_seen[1] == 2);
+	assert(text_seen[VICCY2_TEXT_COLS] == 3 && text_seen[VICCY2_TEXT_COLS + 1] == 4);
+	assert(text_seen[2] == 0x20 && text_seen[2 * VICCY2_TEXT_COLS] == 0x20);
+	put(27, 1);
+	put(12, 0xa0);
+	memory[0xa000] = 5; memory[0xa001] = 6;
+	memory[0xa003] = 7; memory[0xa004] = 8;
+	run_frame(&ctx);
+	run_frame(&ctx);
+	assert(text_seen[0] == 5 && text_seen[1] == 6);
+	assert(text_seen[VICCY2_TEXT_COLS] == 7 && text_seen[VICCY2_TEXT_COLS + 1] == 8);
+	viccy2_set_text_callback(NULL);
+}
+
 static void test_defaults(void) {
 	alarm_context_t ctx;
 	int x, y, first_x = -1, first_y = -1, last_x = 0, last_y = 0;
@@ -370,6 +412,7 @@ int main(void) {
 	test_raster_coordinates_and_sync();
 	test_midframe_resolution_switch();
 	test_split_match_latched();
+	test_text_callback();
 	test_defaults();
 #ifdef VICCY2_USE_SDL
 	graphlib_cleanup();

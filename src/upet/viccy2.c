@@ -96,6 +96,21 @@ static void render_sprites(unsigned int y, uchar *dest, const uchar *foreground,
 	update_irq();
 }
 
+static viccy2_text_callback_t text_callback;
+static uchar text_cells[VICCY2_TEXT_ROWS * VICCY2_TEXT_COLS];
+
+void viccy2_set_text_callback(viccy2_text_callback_t cb) {
+	text_callback = cb;
+}
+
+static void capture_text_row(unsigned int base, int columns, int origin) {
+	int n = columns > VICCY2_TEXT_COLS ? VICCY2_TEXT_COLS : columns;
+	unsigned int start = base + (display_row - origin) * (columns + regs[27]);
+	int i;
+	for (i = 0; i < n; i++)
+		text_cells[display_row * VICCY2_TEXT_COLS + i] = vram[(start + i) & 0xffff];
+}
+
 static void render_line(unsigned int y) {
 	int x, col, row, line, sx, sy;
 	int xscale = ((regs[8] & 0x80) || (control & 2)) ? 1 : 2;
@@ -145,6 +160,11 @@ static void render_line(unsigned int y) {
 		else attr_row_origin = 0;
 		if (regs[41] & 0x40) hscroll = alternate[4];
 	}
+
+	if (text_callback && vram && display_started && !(mode & 2) &&
+	    display_line == 0 && display_phase == 0 &&
+	    display_row < regs[6] && display_row < VICCY2_TEXT_ROWS)
+		capture_text_row(base, columns, video_row_origin);
 
 	memset(border, 1, sizeof(border));
 	memset(dest, colour(regs[34], altpal), GRAPHLIB_WIDTH);
@@ -265,6 +285,10 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 		rline = 0;
 		frame++;
 		split = 0;
+		if (text_callback) {
+			text_callback(text_cells);
+			memset(text_cells, 0x20, sizeof(text_cells));
+		}
 		if (have_display) {
 			if (lines < GRAPHLIB_HEIGHT)
 				memset(pixbuf + lines * GRAPHLIB_WIDTH, 0,
@@ -296,6 +320,7 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	rline = current_line = frame = line_fraction = raster_match = split_line = 0;
 	split = irq_state = 0;
 	display_started = display_row = display_line = display_phase = 0;
+	memset(text_cells, 0x20, sizeof(text_cells));
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;

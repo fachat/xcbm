@@ -149,7 +149,6 @@ int main(int argc, char **argv) {
 
 	mem_init();
 	mem_start();
-	mem_set_vidblk(2);
 	for (i = 2; i < n; i++) setbyt(start + i - 2, demo[i]);
 	for (i = 0; i < (long)sizeof(irq_entry); i++) setbyt(0xff00 + i, irq_entry[i]);
 	for (i = 0; i < (long)sizeof(irq_tail); i++) setbyt(0xff40 + i, irq_tail[i]);

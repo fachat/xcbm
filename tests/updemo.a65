@@ -49,6 +49,8 @@ link	.byt $00,$00
 l1000	; start of program
 
 	sei
+	lda #2		; video window at $9000 (colour window at $d000), as used in vdctab
+	sta $e805
 	jsr iniirq
 loop
 	jsr clrviccy

@@ -20,6 +20,7 @@ Printable ASCII comes from SDL text input and follows the host keyboard layout;
 non-ASCII characters are not supported. Ctrl with a digit selects a shifted
 PET digit when the host does not supply text; Ctrl also shifts committed text.
 The existing terminal keyboard input remains available.
+Closing the SDL window exits the emulator and restores the terminal.
 The curses text display mirrors the screen VICCY renders (screen start,
 row stride, 80-column and 50-row modes), up to 25 rows of 90 columns.
 The output uses an RGB332 palette and scanline-level timing. It is not

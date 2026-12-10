@@ -121,6 +121,10 @@ int main(int argc, char *argv[])
 	int have_display = graphlib_init() == 0;
 	if (!have_display) {
 		logout(0, "graphlib not found - falling back to curses");
+	} else if (atexit(graphlib_cleanup) != 0) {
+		logout(0, "could not register SDL cleanup");
+		graphlib_cleanup();
+		exit(EXIT_FAILURE);
 	}
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	

@@ -58,6 +58,7 @@ typedef Sint32            SDL2_Sint32;
 #define SDL2_WINDOWEVENT_RESIZED      SDL_WINDOWEVENT_RESIZED
 #define SDL2_WINDOWEVENT_SIZE_CHANGED SDL_WINDOWEVENT_SIZE_CHANGED
 #define SDL2_WINDOWEVENT_FOCUS_LOST   SDL_WINDOWEVENT_FOCUS_LOST
+#define SDL2_WINDOWEVENT_CLOSE        SDL_WINDOWEVENT_CLOSE
 
 #else /* HAVE_SDL2_HEADERS */
 
@@ -114,6 +115,7 @@ typedef struct SDL2_Rect     SDL2_Rect;
 #define SDL2_WINDOWEVENT_RESIZED      5
 #define SDL2_WINDOWEVENT_SIZE_CHANGED 6
 #define SDL2_WINDOWEVENT_FOCUS_LOST   13
+#define SDL2_WINDOWEVENT_CLOSE        14
 
 /*
  * SDL_Keysym (16 bytes):
@@ -456,6 +458,11 @@ int graphlib_poll_events(void)
             return 1;
 
         case SDL2_WINDOWEVENT:
+            if (event.window.event == SDL2_WINDOWEVENT_CLOSE) {
+                if (g_key_callback)
+                    g_key_callback(0, -1, 0);
+                return 1;
+            }
             if (event.window.event == SDL2_WINDOWEVENT_RESIZED ||
                 event.window.event == SDL2_WINDOWEVENT_SIZE_CHANGED) {
                 /* Re-render the current framebuffer contents at the new size */

@@ -1,5 +1,6 @@
 
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "types.h"
@@ -294,7 +295,9 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 			if (lines < GRAPHLIB_HEIGHT)
 				memset(pixbuf + lines * GRAPHLIB_WIDTH, 0,
 				       (GRAPHLIB_HEIGHT - lines) * GRAPHLIB_WIDTH);
-			graphlib_poll_events();
+			/* The 65816 core does not provide a way to return from CPU_run. */
+			if (graphlib_poll_events())
+				exit(EXIT_SUCCESS);
 			graphlib_update();
 		}
 	}

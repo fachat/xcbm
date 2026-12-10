@@ -60,6 +60,7 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/upetio.o \
 		upet/upetvideo.o \
 		upet/viccy2.o \
+		upet/sdlkeys.o \
 		upet/ctrl.o \
 		upet/spi.o \
 		pet/petkeys.o \
@@ -120,6 +121,12 @@ test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -DVICCY2_USE_SDL -I. $(SDLINCLUDE) -o "$$tmp" \
 		upet/test_viccy2.c upet/viccy2.c sdl/graphlib.c -ldl && "$$tmp"
+
+test-upet-keys:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet $(SDLINCLUDE) -o "$$tmp" \
+		upet/test_sdlkeys.c upet/sdlkeys.c pet/petkeys.c sdl/graphlib.c \
+		$$(pkg-config --libs sdl2) -ldl -lncurses && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
 
 test-updemo:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

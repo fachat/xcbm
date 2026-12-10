@@ -1,6 +1,7 @@
 
 #include <stdio.h>
 #include <ctype.h>
+#include <string.h>
 
 #include "log.h"
 #include "types.h"
@@ -55,6 +56,70 @@ keytab ktab[];
 extern keytab stop;
 
 #define	KEYTIMER	10000	/* each (simulated) ms */
+#define HOST_KEYS 512
+
+static struct {
+	keytab *key;
+	int seen, released;
+} host_keys[HOST_KEYS];
+static keytab *terminal_key;
+static keytab host_shift_left, host_shift_right;
+
+static void update_matrix(void) {
+	int i, j;
+	memset(prb, 0xff, sizeof(prb));
+	if (terminal_key) {
+		for (j = 0; j < terminal_key->cnt; j++)
+			prb[terminal_key->k[j].row] &= terminal_key->k[j].col;
+	}
+	for (i = 0; i < HOST_KEYS; i++) {
+		keytab *k = host_keys[i].key;
+		if (k)
+			for (j = 0; j < k->cnt; j++)
+				prb[k->k[j].row] &= k->k[j].col;
+	}
+}
+
+void key_host_event(int slot, int key, int pressed) {
+	int curses_key = 0, i;
+	keytab *k = NULL;
+	if (slot < 0 || slot >= HOST_KEYS) return;
+	if (!pressed) {
+		if (host_keys[slot].seen) host_keys[slot].key = NULL;
+		else host_keys[slot].released = 1;
+		update_matrix();
+		return;
+	}
+	if (host_keys[slot].key && !host_keys[slot].released) return;
+	if (key >= 0 && key < 128) k = &ktab[key];
+	switch (key) {
+	case KEY_HOST_UP: curses_key = KEY_UP; break;
+	case KEY_HOST_DOWN: curses_key = KEY_DOWN; break;
+	case KEY_HOST_LEFT: curses_key = KEY_LEFT; break;
+	case KEY_HOST_RIGHT: curses_key = KEY_RIGHT; break;
+	case KEY_HOST_HOME: curses_key = KEY_HOME; break;
+	case KEY_HOST_BACKSPACE: curses_key = KEY_BACKSPACE; break;
+	case KEY_HOST_INSERT: curses_key = KEY_IC; break;
+	case KEY_HOST_DELETE: curses_key = KEY_DC; break;
+	case KEY_HOST_STOP: k = &stop; break;
+	case KEY_HOST_SHIFT_LEFT: k = &host_shift_left; break;
+	case KEY_HOST_SHIFT_RIGHT: k = &host_shift_right; break;
+	}
+	if (curses_key)
+		for (i = 0; i < ANZXKEYS; i++)
+			if (xkeys[i].key == curses_key) {
+				k = &xkeys[i].k;
+				break;
+			}
+	host_keys[slot].key = k;
+	host_keys[slot].seen = host_keys[slot].released = 0;
+	update_matrix();
+}
+
+void key_host_release_all(void) {
+	memset(host_keys, 0, sizeof(host_keys));
+	update_matrix();
+}
 
 void key_exit(void);
 void key_irq(scnt);
@@ -66,8 +131,6 @@ uchar key_read_cols(uchar row) {
 
 void key_irq(scnt adr) {
 
-	static int xflag;
-	uchar rows;
 	chtype key;
 	keytab *k = NULL;
 	scnt i;	
@@ -77,7 +140,7 @@ void key_irq(scnt adr) {
 	// do we have a character in curses?
 	if((key=esc_getch())!=ERR) {	 	/* read a char */
 
-		logout(0, "get key %d (%c)", key, isprint(key)?key:'.');
+		logout(0, "get key %d (%c)", key, key <= 255 && isprint((unsigned char)key) ? key : '.');
 
 		if(key<128) {
 			// standard chars 0-127
@@ -99,48 +162,14 @@ void key_irq(scnt adr) {
 		k = &stop;
 	}
 
-	// do we have a translation?
-	if(k) {	
-		// yes. so handle it
-
-		//logout(0, "translate into %d strokes", k->cnt);
-
-		// 1. combine rows for all keys as mask
-		// (just an optimization for the next step)
- 		rows=0;
-		for (i=0; i<k->cnt; i++) {
-			rows|=k->k[i].row;
-		}
-		// iterate over all NUM_ROWS combinations of rows
-		for(i=0;i<NUM_ROWS;i++) {
-			uchar cols=0xff;
-			// is any of the 8 rows (8 bits in 256 iterations) set?
-			// note: with PET's 10 rows maybe not needed optimization
-			if(1) { //(~i)&rows) {
-				// yes, check which cols to set
-				scnt j=0;
-				while(j<k->cnt) {
-					//if((~i)&k->k[j].row)
-					if(i == k->k[j].row)
-						cols &= k->k[j].col;
-					j++;
-				}
-				prb[i]=cols;
-			} else  {
-				// no, set with $ff
-				prb[i]=0xff;
-			}
-			//logout(0, "map %d -> %02x", i, prb[i]);
-		}
-		xflag =0;
-	} else {				/* no char */
-		if(!xflag) {
-			for(i=0;i<NUM_ROWS;i++) {
-				prb[i]=0xff;
-			}
-			xflag=1;
-		}
-	}	
+	terminal_key = k;
+	for (i = 0; i < HOST_KEYS; i++) {
+		if (host_keys[i].released && host_keys[i].seen)
+			host_keys[i].key = NULL;
+		else if (host_keys[i].key)
+			host_keys[i].seen = 1;
+	}
+	update_matrix();
 }
 
 void key_alarm_cb(struct alarm_s *alarm, CLOCK current) {
@@ -165,6 +194,8 @@ void key_init(BUS *bus) {
 	for(i=0;i<NUM_ROWS;i++) { 
 		prb[i]=0xff; 
 	}
+	memset(host_keys, 0, sizeof(host_keys));
+	terminal_key = NULL;
 
 	alarm_register(&bus->actx, &key_alarm);
 	set_alarm_clock(&key_alarm, 0);
@@ -260,6 +291,8 @@ void key_init(BUS *bus) {
 //#define	K_F5	{ 0x01,	0xbf }
 #define	CRSRD	{ 1,	0xbf }
 
+static keytab host_shift_left = { 1, { SHIFTL } };
+static keytab host_shift_right = { 1, { SHIFTR } };
 keytab stop = { 1, { STP } };
 
 keytab ktab[128] = {

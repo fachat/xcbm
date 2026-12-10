@@ -8,3 +8,12 @@ void key_init(BUS *bus);
 // read the column value for the given row
 uchar key_read_cols(uchar row);
 
+/* Host key identifiers above ASCII; slots distinguish simultaneously held keys. */
+enum {
+	KEY_HOST_UP = 128, KEY_HOST_DOWN, KEY_HOST_LEFT, KEY_HOST_RIGHT,
+	KEY_HOST_HOME, KEY_HOST_BACKSPACE, KEY_HOST_INSERT, KEY_HOST_DELETE,
+	KEY_HOST_STOP, KEY_HOST_SHIFT_LEFT, KEY_HOST_SHIFT_RIGHT
+};
+void key_host_event(int slot, int key, int pressed);
+void key_host_release_all(void);
+

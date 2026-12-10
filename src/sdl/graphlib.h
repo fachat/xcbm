@@ -42,6 +42,8 @@ typedef uint8_t graphlib_pixel_t;
  * @param keycode  SDL virtual key code (SDL_Keycode)
  * @param scancode SDL physical scan code (SDL_Scancode)
  * @param pressed  1 when the key is pressed, 0 when released
+ * A scancode of -1 indicates that the window lost focus or is closing;
+ * release any keys held by the window.
  */
 typedef void (*graphlib_key_callback_t)(int keycode, int scancode, int pressed);
 

@@ -28,6 +28,36 @@ static char rtc_eeprom[128];
 
 static bool selected = false;
 
+/*
+ * Status of the command sequence
+ */
+enum {
+	P_OFF	=0,	// no command received yet
+	P_ADDR	=1,	// command rx'd, address is next
+	P_CMD	=2,	// execute command
+} RTC_PHASE;
+
+static int cmd_phase = P_OFF;
+static int cmd_addr;
+
+/*
+ * Commands
+ */
+enum {
+	EEREAD	=0x03,	// read data from EEPROM at selected address
+	EEWRITE	=0x02,	// write data to EEPROM
+	EEWRDI	=0x04,	// Reset the write latch enable (disable writes)
+	EEWREN	=0x06,	// set the write latch enable (enable writes)
+	SRREAD	=0x05,	// read STATUS register
+	SRWRITE	=0x01,	// write STATUS register
+	READ	=0x13,	// read data from RTC/SRAM
+	WRITE	=0x12,	// write data to RTC/SRAM
+	UNLOCK	=0x14,	// Unlock the protected EEPROM block for writes
+	IDWRITE	=0x32,	// Write data to protected EEPROM nlock
+	IDREAD	=0x33,	// read data from protected EEPROM block
+	CLRRAM	=0x54,	// clear all SRAM to 0
+} RTC_CMD;
+
 /* This routine is called on init, to set up the
  * actual clock offset.
  *
@@ -35,6 +65,8 @@ static bool selected = false;
  */
 void rtc_init() 
 {
+	cmd_phase = P_OFF;
+
 	memset(rtc_sram, 64, 1);
 	memset(rtc_eeprom, 128, 1);
 }
@@ -44,6 +76,7 @@ static void rtc_detach()
 	if (rtc_attached) {
 		logout(0, "RTC file detached.");
 		rtc_attached = false;
+		cmd_phase = P_OFF;
 	}
 }
 

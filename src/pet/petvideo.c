@@ -74,14 +74,16 @@ static int load_character_rom(void) {
 	FILE *fp = fopen(character_path, "rb");
 	size_t n;
 	int extra;
+	memset(character_rom, 0, sizeof(character_rom));
 	if (!fp) {
-		fprintf(stderr, "Cannot open character ROM %s; SDL display disabled\n", character_path);
+		fprintf(stderr, "Cannot open character ROM %s; SDL characters will be blank\n", character_path);
 		return -1;
 	}
 	n = fread(character_rom, 1, sizeof(character_rom), fp);
 	extra = fgetc(fp);
 	if (n != sizeof(character_rom) || extra != EOF || ferror(fp)) {
-		fprintf(stderr, "Invalid character ROM %s (expected 8192 bytes); SDL display disabled\n", character_path);
+		fprintf(stderr, "Invalid character ROM %s (expected 8192 bytes); SDL characters will be blank\n", character_path);
+		memset(character_rom, 0, sizeof(character_rom));
 		fclose(fp);
 		return -1;
 	}
@@ -188,12 +190,13 @@ int video_init(BUS *bus, int cyclesperframe){
 	set_alarm_clock(&clr_vdrive, 128);
 
 	updatevideo();
-	if (load_character_rom() == 0 && graphlib_init() == 0) {
+	if (graphlib_init() == 0) {
 		if (atexit(graphlib_cleanup) != 0) {
 			fprintf(stderr, "Could not register SDL cleanup\n");
 			graphlib_cleanup();
 			exit(EXIT_FAILURE);
 		}
+		load_character_rom();
 		have_display = 1;
 		graphlib_set_key_callback(upet_sdl_key_event);
 		graphlib_set_text_callback(upet_sdl_text_event);

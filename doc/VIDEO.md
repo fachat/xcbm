@@ -48,8 +48,10 @@ SDL2 window alongside the curses display. Supply an 8192-byte xupet-format
 character generator image with `--char-rom=/path/to/image`: two 4096-byte
 sets, each containing 256 characters of 16 bytes. The default path is
 `roms/upet/chargen.rom`; this image is not included in the repository. If the
-image or SDL2 is unavailable, the emulators continue with curses alone. SDL
-keyboard input and window-close handling are the same as for xupet.
+image is unavailable or invalid, the SDL window still opens but characters
+are blank and an error is reported. If SDL2 is unavailable, the emulators
+continue with curses alone. SDL keyboard input and window-close handling are
+the same as for xupet.
 
 The CRTC implementation is approximate. In particular, xcbm8032 does not
 yet pass CRTC register writes or character-set switching to the display.

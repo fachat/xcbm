@@ -59,26 +59,35 @@ static int sdcard_set_img(const char *name) {
 }
 
 static int rtc_set_img(const char *name) {
-
-	rtc_set_path(name);
-	rtc_attach();
-
-	return 0;
+	return rtc_set_path(name);
 }
 
 int upet_hardware_option(const char *list) {
 	static int enabled[2];
 	int next[2] = { enabled[0], enabled[1] };
 	const char *p = list;
+	char rtc_start[14] = "";
 
 	do {
 		const char *end = strchr(p, ',');
 		size_t len = end ? (size_t)(end - p) : strlen(p);
-		int on = 1, index;
+		int on = 1, index, signed_option = 0;
 		if (len && (*p == '+' || *p == '-')) {
+			signed_option = 1;
 			on = *p != '-';
 			p++;
 			len--;
+		}
+		if (!signed_option && len == 17 && !strncmp(p, "RTC=", 4)) {
+			memcpy(rtc_start, p + 4, 13);
+			rtc_start[13] = '\0';
+			if (rtc_check_start(rtc_start)) {
+				fprintf(stderr, "Invalid RTC startup time: '%s'\n", rtc_start);
+				return -1;
+			}
+			if (!end) break;
+			p = end + 1;
+			continue;
 		}
 		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
 		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
@@ -93,6 +102,7 @@ int upet_hardware_option(const char *list) {
 
 	enabled[0] = next[0];
 	enabled[1] = next[1];
+	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
 	return 0;
 }
@@ -101,7 +111,7 @@ int upet_hardware_option(const char *list) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
-	{ "hardware", 'H', "list", upet_hardware_option, "Enable/disable comma-separated UART1,UART2 (off by default)" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2 enable/disable, RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 

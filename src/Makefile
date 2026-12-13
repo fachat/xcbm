@@ -154,9 +154,15 @@ test-uart:
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -ffunction-sections \
 		-Dmain=upetemu_main -c -o "$$obj" upet/upetemu.c && \
 	$(CC) $(CFLAGS) -I. -Iupet -Ipet -o "$$tmp" \
-		upet/test_serial.c upet/serial.c upet/upetio.c uart16550.c "$$obj" \
+		upet/test_serial.c upet/serial.c upet/upetio.c uart16550.c rtc.c "$$obj" \
 		-Wl,--gc-sections && \
 		"$$tmp" disabled && "$$tmp" one && "$$tmp"
+
+test-spi-rtc:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" upet/test_spi_rtc.c upet/spi.c && "$$tmp"
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -o "$$tmp" test_rtc.c rtc.c -Wl,--wrap=clock_gettime -Wl,--wrap=time && "$$tmp"
 
 test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

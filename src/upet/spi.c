@@ -110,9 +110,10 @@ void spi_wr(scnt addr, scnt val) {
 			selected = SPI_SDCARD;
 			break;
 		case SPI_RTC:
+			sdcard_select(0);
 			rtc_select(1);
 			flash_deselect();
-			selected = SPI_SDCARD;
+			selected = SPI_RTC;
 			break;
 		default:
 			flash_deselect();

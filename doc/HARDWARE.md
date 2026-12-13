@@ -62,8 +62,8 @@ Enable them with, for example:
 ./bin/xupet -H UART1,+UART2 2>serial-devices.txt
 ```
 
-`-H` (or `--hardware=`) takes comma-separated, case-sensitive names. A name
-or `+` enables it; `-` disables it. Entries are applied in order and the
+`-H` (or `--hardware=`) takes comma-separated, case-sensitive entries. A UART
+name or `+` enables it; `-` disables it. Entries are applied in order and the
 option may be repeated. Unknown names and empty entries are errors.
 
 Each enabled UART creates a Linux pseudo-terminal. Its slave path (for
@@ -79,6 +79,27 @@ clock and is approximate in emulated time. A pseudo-terminal transfers bytes,
 not electrical signals: parity, framing and break errors are not generated,
 and external modem inputs are fixed (CTS, DSR and DCD asserted; RI inactive).
 Host serial settings do not change the emulated UART divisor.
+
+### xupet RTC and EEPROM
+
+SPI select 5 provides an MCP79510-compatible RTC, 64-byte SRAM and 128-byte
+EEPROM. The RTC starts from the host's local time and then advances using a
+monotonic clock, independently of subsequent host clock changes. The guest can
+read and set the RTC without changing the host clock.
+Set a deterministic initial local calendar value (years 2000–2099) with:
+
+```sh
+./bin/xupet -H UART1,RTC=20240229-2359 -C rtc.bin
+```
+
+`-C` (or `--rtc=`) loads the EEPROM image and saves it on normal emulator
+exit, including monitor and window close. A missing file starts erased; without
+`-C`, EEPROM changes are temporary. The image contains 128 EEPROM bytes,
+16 protected ID bytes and one nonvolatile status byte; an existing 128-byte
+EEPROM-only image is also accepted. SRAM and the clock are not persisted.
+The RTC supports its calendar, oscillator stop/start and alarm flags. EEPROM
+writes are immediate; hardware write-cycle timing, clock trim, output pins,
+battery failure and power-fail timestamps are not simulated.
 
 
 The assumed default boards used are 

@@ -11,6 +11,7 @@
 static int shift_left, shift_right, ctrl_left, ctrl_right, alt_left, alt_right;
 static int pending_key[512], fallback_digits[10];
 static int last_key = -1;
+static int repeat_text_slot = -1;
 
 static void update_fallback_digits(void) {
 	static const char shifted[] = ")!@#$%^&*(";
@@ -46,11 +47,18 @@ static void flush_keys(void) {
 void upet_sdl_text_event(const char *text) {
 	const unsigned char *p = (const unsigned char *)text;
 	int shifted = (ctrl_left || ctrl_right) && !(alt_left || alt_right);
-	if (last_key >= 0) pending_key[last_key] = 0;
-	last_key = -1;
+	int repeat_slot = repeat_text_slot;
+	repeat_text_slot = -1;
+	if (repeat_slot < 0) {
+		if (last_key >= 0) pending_key[last_key] = 0;
+		last_key = -1;
+	}
 	while (*p) {
 		if (*p >= 32 && *p <= 126) {
-			key_host_text(*p, shifted);
+			if (repeat_slot >= 0)
+				key_host_text_repeat(*p, shifted, repeat_slot);
+			else
+				key_host_text(*p, shifted);
 		} else if (*p >= 128 && (*p & 0xc0) != 0x80) {
 			logout(0, "SDL keyboard: non-ASCII text is not supported");
 		}
@@ -70,10 +78,17 @@ void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 		for (i = 0; i < 512; i++) pending_key[i] = 0;
 		for (i = 0; i < 10; i++) fallback_digits[i] = 0;
 		last_key = -1;
+		repeat_text_slot = -1;
 		key_host_release_all();
 		return;
 	}
 	if (scancode < 0 || scancode >= 511) return;
+	if (pressed == 2) {
+		repeat_text_slot = (keycode >= 32 && keycode < 127) ||
+			(scancode >= 84 && scancode <= 99) ? scancode : -1;
+		return;
+	}
+	if (pressed || repeat_text_slot == scancode) repeat_text_slot = -1;
 	if (scancode == 224 || scancode == 228) {
 		if (scancode == 224) ctrl_left = pressed;
 		else ctrl_right = pressed;
@@ -92,6 +107,7 @@ void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 		update_fallback_digits();
 	}
 	if (!pressed) {
+		key_host_cancel_repeat(scancode);
 		flush_key(scancode);
 		if (scancode >= 30 && scancode <= 39)
 			fallback_digits[scancode - 30] = 0;

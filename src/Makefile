@@ -128,6 +128,9 @@ test-via:
 test-pet-keyboard:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" pet/test_keyboard_timing.c pet/petkeys.c upet/sdlkeys.c && "$$tmp"
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet $(SDLINCLUDE) -o "$$tmp" \
+		sdl/test_keyboard_repeat.c pet/petkeys.c upet/sdlkeys.c -ldl && "$$tmp"
 
 test-crtc-render:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

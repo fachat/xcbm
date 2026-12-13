@@ -59,6 +59,8 @@ extern keytab stop;
 #define HOST_KEYS 512
 #define HOST_TEXT_SLOT (HOST_KEYS - 1)
 #define HOST_TEXT_CAPACITY 128
+#define TERMINAL_QUEUE_CAPACITY 128
+#define TERMINAL_REPEAT_BACKLOG 3
 
 static struct {
 	keytab *key;
@@ -67,9 +69,13 @@ static struct {
 } host_keys[HOST_KEYS];
 static keytab *terminal_key;
 static keytab host_shift_left, host_shift_right;
-static struct { int key, shifted; } text_queue[HOST_TEXT_CAPACITY];
+static struct { int key, shifted, repeat_slot; } text_queue[HOST_TEXT_CAPACITY];
 static unsigned int text_head, text_count;
 static int text_active;
+static int text_repeat_slot;
+static int terminal_queue[TERMINAL_QUEUE_CAPACITY];
+static unsigned int terminal_count;
+static int terminal_repeat_key, terminal_repeat_active, terminal_idle_ticks;
 
 static void update_matrix(void) {
 	int i, j, digit = 0, shifted = 0;
@@ -155,12 +161,18 @@ void key_host_release_all(void) {
 	update_matrix();
 }
 
-void key_host_text(int key, int shifted) {
+static void enqueue_host_text(int key, int shifted, int repeat_slot) {
 	unsigned int tail;
+	unsigned int i;
 	if (key < 32 || key > 126) return;
 	if (ktab[key].cnt == 0) {
 		logout(0, "SDL keyboard: ASCII character %d is not mapped", key);
 		return;
+	}
+	if (repeat_slot >= 0) {
+		for (i = 0; i < text_count; i++)
+			if (text_queue[(text_head + i) % HOST_TEXT_CAPACITY].repeat_slot == repeat_slot)
+				return;
 	}
 	if (text_count == HOST_TEXT_CAPACITY) {
 		logout(0, "SDL keyboard text queue is full");
@@ -169,7 +181,74 @@ void key_host_text(int key, int shifted) {
 	tail = (text_head + text_count) % HOST_TEXT_CAPACITY;
 	text_queue[tail].key = key;
 	text_queue[tail].shifted = shifted;
+	text_queue[tail].repeat_slot = repeat_slot;
 	text_count++;
+}
+
+void key_host_text(int key, int shifted) {
+	enqueue_host_text(key, shifted, -1);
+}
+
+void key_host_text_repeat(int key, int shifted, int slot) {
+	enqueue_host_text(key, shifted, slot);
+}
+
+void key_host_cancel_repeat(int slot) {
+	unsigned int i, kept = 0;
+	for (i = 0; i < text_count; i++) {
+		unsigned int from = (text_head + i) % HOST_TEXT_CAPACITY;
+		if (text_queue[from].repeat_slot != slot) {
+			unsigned int to = (text_head + kept++) % HOST_TEXT_CAPACITY;
+			text_queue[to] = text_queue[from];
+		}
+	}
+	text_count = kept;
+	if (text_active && text_repeat_slot == slot) {
+		host_keys[HOST_TEXT_SLOT].key = NULL;
+		text_active = 0;
+		update_matrix();
+	}
+}
+
+static void terminal_enqueue(int key) {
+	if (terminal_repeat_active && key != terminal_repeat_key) {
+		while (terminal_count && terminal_queue[terminal_count - 1] == terminal_repeat_key)
+			terminal_count--;
+		terminal_repeat_active = 0;
+	}
+	if (terminal_count >= TERMINAL_REPEAT_BACKLOG &&
+	    terminal_queue[terminal_count - 1] == key &&
+	    terminal_queue[terminal_count - 2] == key &&
+	    terminal_queue[terminal_count - 3] == key) {
+		terminal_repeat_key = key;
+		terminal_repeat_active = 1;
+		return;
+	}
+	if (terminal_count == TERMINAL_QUEUE_CAPACITY) {
+		logout(0, "terminal keyboard queue is full");
+		return;
+	}
+	terminal_queue[terminal_count++] = key;
+}
+
+static int terminal_next(void) {
+	int key, got_input = 0;
+	unsigned int n = 0;
+	while (n++ < TERMINAL_QUEUE_CAPACITY && (key = esc_getch()) != ERR) {
+		got_input = 1;
+		terminal_enqueue(key);
+	}
+	if (got_input) {
+		terminal_idle_ticks = 0;
+	} else if (terminal_repeat_active && ++terminal_idle_ticks >= 2) {
+		while (terminal_count && terminal_queue[terminal_count - 1] == terminal_repeat_key)
+			terminal_count--;
+		terminal_repeat_active = 0;
+	}
+	if (terminal_key || !terminal_count) return ERR;
+	key = terminal_queue[0];
+	memmove(terminal_queue, terminal_queue + 1, --terminal_count * sizeof(*terminal_queue));
+	return key;
 }
 
 void key_exit(void);
@@ -189,7 +268,7 @@ void key_irq(scnt adr) {
 	//logout(0, "checking for key");
 
 	// do we have a character in curses?
-	if (!terminal_key && (key=esc_getch())!=ERR) {	 	/* read a char */
+	if ((key=terminal_next())!=ERR) {	 	/* read a char */
 
 		logout(0, "get key %d (%c)", key, key <= 255 && isprint((unsigned char)key) ? key : '.');
 
@@ -224,6 +303,7 @@ void key_irq(scnt adr) {
 		host_keys[HOST_TEXT_SLOT].key = NULL;
 		text_active = 0;
 	} else if (text_count) {
+		text_repeat_slot = text_queue[text_head].repeat_slot;
 		key_host_digit_event(HOST_TEXT_SLOT, text_queue[text_head].key,
 			text_queue[text_head].shifted, 1);
 		text_head = (text_head + 1) % HOST_TEXT_CAPACITY;
@@ -257,6 +337,7 @@ void key_init(BUS *bus) {
 	memset(host_keys, 0, sizeof(host_keys));
 	terminal_key = NULL;
 	text_head = text_count = text_active = 0;
+	terminal_count = terminal_repeat_active = terminal_idle_ticks = 0;
 
 	alarm_register(&bus->actx, &key_alarm);
 	set_alarm_clock(&key_alarm, 0);

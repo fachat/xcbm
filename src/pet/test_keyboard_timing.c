@@ -40,6 +40,92 @@ static void check_guest_scans(int offset)
 	assert(presses == 3 && releases == 3);
 }
 
+static void check_terminal_repeat(void)
+{
+	BUS bus;
+	int i;
+	memset(&bus, 0, sizeof(bus));
+	alarm_context_init(&bus.actx, "terminal repeat");
+	key_init(&bus);
+	for (i = 0; i < 80; i++) {
+		terminal_input = "a";
+		tick(&bus);
+	}
+	terminal_input = "";
+	tick(&bus);
+	tick(&bus);
+	tick(&bus);
+	for (i = 0; i < 10; i++) {
+		assert(key_read_cols(4) == 0xff);
+		tick(&bus);
+	}
+
+	for (i = 0; i < 80; i++) {
+		terminal_input = "a";
+		tick(&bus);
+	}
+	terminal_input = "b";
+	tick(&bus);
+	if (key_read_cols(6) == 0xff) tick(&bus);
+	assert(key_read_cols(4) == 0xff && key_read_cols(6) == 0xfb);
+	tick(&bus);
+	assert(key_read_cols(6) == 0xff);
+}
+
+static void check_sdl_repeat(void)
+{
+	BUS bus;
+	int i;
+	memset(&bus, 0, sizeof(bus));
+	alarm_context_init(&bus.actx, "SDL repeat");
+	key_init(&bus);
+	terminal_input = "";
+	advance_clock(&bus.actx, 1);
+	upet_sdl_key_event('a', 4, 1);
+	upet_sdl_text_event("a");
+	tick(&bus);
+	assert(key_read_cols(4) == 0xfe);
+	tick(&bus);
+	for (i = 0; i < 30; i++) {
+		upet_sdl_key_event('a', 4, 2);
+		upet_sdl_text_event("a");
+	}
+	tick(&bus);
+	assert(key_read_cols(4) == 0xfe);
+	for (i = 0; i < 30; i++) {
+		upet_sdl_key_event('a', 4, 2);
+		upet_sdl_text_event("a");
+	}
+	upet_sdl_text_event("b");
+	upet_sdl_key_event('a', 4, 0);
+	assert(key_read_cols(4) == 0xff);
+	tick(&bus);
+	assert(key_read_cols(6) == 0xfb);
+	tick(&bus);
+	for (i = 0; i < 10; i++) {
+		assert(key_read_cols(4) == 0xff && key_read_cols(6) == 0xff);
+		tick(&bus);
+	}
+	/* A quick non-repeated tap must survive its release. */
+	upet_sdl_key_event('a', 4, 1);
+	upet_sdl_text_event("a");
+	upet_sdl_key_event('a', 4, 0);
+	tick(&bus);
+	assert(key_read_cols(4) == 0xfe);
+	tick(&bus);
+	assert(key_read_cols(4) == 0xff);
+	/* Releasing one key must not discard another key's repeat. */
+	upet_sdl_key_event('a', 4, 2);
+	upet_sdl_text_event("a");
+	upet_sdl_key_event('b', 5, 2);
+	upet_sdl_text_event("b");
+	upet_sdl_key_event('a', 4, 0);
+	tick(&bus);
+	assert(key_read_cols(4) == 0xff && key_read_cols(6) == 0xfb);
+	upet_sdl_key_event('b', 5, 0);
+	assert(key_read_cols(6) == 0xff);
+}
+
 int main(void)
 {
 	BUS bus;
@@ -75,6 +161,8 @@ int main(void)
 	check_guest_scans(1);
 	check_guest_scans(8300);
 	check_guest_scans(16600);
+	check_terminal_repeat();
+	check_sdl_repeat();
 	puts("PET keyboard timing tests passed");
 	return 0;
 }

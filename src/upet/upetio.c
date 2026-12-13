@@ -17,6 +17,7 @@
 #include "via.h"
 #include "parallel.h"
 #include "piavia.h"
+#include "viccy2.h"
 
 #include "ctrl.h"
 #include "spi.h"
@@ -30,7 +31,7 @@ int io_init(BUS *bus) {
 
 void io_wr(scnt addr, scnt val) {
 
-	//logout(0, "io_wr %02x to %04x", val, addr);
+	logout(0, "io_wr %02x to %04x", val, addr);
 
 	register uchar a = (addr & 0xf0);
 	switch(a) {
@@ -65,9 +66,16 @@ void io_wr(scnt addr, scnt val) {
 		break;
 	case 0x40: 
 		via_wr(&via, addr, val);
+		if ((addr & 15) == VIA_PCR && (val & 0x0c) == 0x0c)
+			viccy2_set_charset((val >> 1) & 1);
 		break;
 	case 0x80:
-		// todo CRTC
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
+		viccy2_wr(addr, val);
 		break;
 	default:
 		break;
@@ -76,12 +84,14 @@ void io_wr(scnt addr, scnt val) {
 
 scnt io_rd(scnt addr) {
 
-	//logout(0, "io_rd from %04x", addr);
+
+	logout(0, "io_rd from %04x", addr);
 
 	register uchar a = (addr & 0xf0);
+
 	switch(a) {
         case 0x00:
-                if (addr & 0x08 == 0) {
+                if ((addr & 0x08) == 0) {
                         // e800-e807
                         return ctrl_rd(addr);
                 } else {
@@ -104,7 +114,12 @@ scnt io_rd(scnt addr) {
 	case 0x40:
 		return via_rd(&via, addr);
 	case 0x80:
-		// todo CRTC
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
+		return viccy2_rd(addr);
 		break;
 	default:
 		break;
@@ -115,10 +130,17 @@ scnt io_rd(scnt addr) {
 // note: PET I/O chips do not change state on read
 scnt io_peek(scnt addr) {
 
-	//logout(0, "io_peek from %04x", addr);
+	logout(0, "io_peek from %04x", addr);
 
 	register uchar a = (addr & 0xf0);
 	switch(a) {
+	case 0x80:
+	case 0x90:
+	case 0xa0:
+	case 0xb0:
+	case 0xc0:
+	case 0xd0:
+		return viccy2_peek(addr);
 	case 0x10:
                 if (addr & 0x08 == 0) {
                         // e800-e807

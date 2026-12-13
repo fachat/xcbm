@@ -32,6 +32,10 @@
 #include	"keys.h"
 #include	"vdrive.h"
 
+#include	"graphlib.h"
+#include	"viccy2.h"
+#include	"sdlkeys.h"
+
 
 void usage(void) {
 	printf(
@@ -107,13 +111,27 @@ int main(int argc, char *argv[])
 
 	spi_start();
 	mem_start();
-	cur_init();
 
+	cur_init();
 
 	CPU *cpu = cpu_init("main", 1000000, 16, 0, UPETPAGESMASK);
 
 	video_init(cpu->bus, 1000000/60);
+
+	int have_display = graphlib_init() == 0;
+	if (!have_display) {
+		logout(0, "graphlib not found - falling back to curses");
+	} else if (atexit(graphlib_cleanup) != 0) {
+		logout(0, "could not register SDL cleanup");
+		graphlib_cleanup();
+		exit(EXIT_FAILURE);
+	}
+	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	
+	if (have_display) {
+		graphlib_set_key_callback(upet_sdl_key_event);
+		graphlib_set_text_callback(upet_sdl_text_event);
+	}
 
 	io_init(cpu->bus);	
 

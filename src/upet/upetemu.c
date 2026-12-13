@@ -1,6 +1,7 @@
 
 #include 	<stdio.h>
 #include	<stdlib.h>
+#include	<string.h>
 #include	<getopt.h>
 
 //#include	<time.h>
@@ -36,6 +37,7 @@
 #include	"viccy2.h"
 #include	"sdlkeys.h"
 #include	"serial.h"
+#include	"upetemu.h"
 
 
 void usage(void) {
@@ -61,6 +63,37 @@ static int rtc_set_img(const char *name) {
 	rtc_set_path(name);
 	rtc_attach();
 
+	return 0;
+}
+
+int upet_hardware_option(const char *list) {
+	static int enabled[2];
+	int next[2] = { enabled[0], enabled[1] };
+	const char *p = list;
+
+	do {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+		int on = 1, index;
+		if (len && (*p == '+' || *p == '-')) {
+			on = *p != '-';
+			p++;
+			len--;
+		}
+		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
+		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
+		else {
+			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
+			return -1;
+		}
+		next[index] = on;
+		if (!end) break;
+		p = end + 1;
+	} while (1);
+
+	enabled[0] = next[0];
+	enabled[1] = next[1];
+	upet_serial_configure(enabled[0], enabled[1]);
 	return 0;
 }
 

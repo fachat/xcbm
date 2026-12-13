@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -32,31 +31,9 @@ static serial_port_t ports[2] = {
 	{ .master = -1, .slave = -1, .irq_mask = 0x20 }
 };
 
-int upet_hardware_option(const char *list) {
-	const char *p = list;
-	int enabled[2] = { ports[0].enabled, ports[1].enabled };
-	do {
-		const char *end = strchr(p, ',');
-		size_t len = end ? (size_t)(end - p) : strlen(p);
-		int on = 1, index;
-		if (len && (*p == '+' || *p == '-')) {
-			on = *p != '-';
-			p++;
-			len--;
-		}
-		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
-		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
-		else {
-			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
-			return -1;
-		}
-		enabled[index] = on;
-		if (!end) break;
-		p = end + 1;
-	} while (1);
-	ports[0].enabled = enabled[0];
-	ports[1].enabled = enabled[1];
-	return 0;
+void upet_serial_configure(int uart1, int uart2) {
+	ports[0].enabled = uart1;
+	ports[1].enabled = uart2;
 }
 
 static void serial_close(void) {

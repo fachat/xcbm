@@ -12,6 +12,7 @@
 #include "pia.h"
 #include "via.h"
 #include "serial.h"
+#include "upetemu.h"
 
 static unsigned int irqs;
 PIA pia1, pia2;

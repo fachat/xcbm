@@ -158,6 +158,10 @@ test-uart:
 		-Wl,--gc-sections && \
 		"$$tmp" disabled && "$$tmp" one && "$$tmp"
 
+test-spi-rtc:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" upet/test_spi_rtc.c upet/spi.c && "$$tmp"
+
 test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -DVICCY2_USE_SDL -I. $(SDLINCLUDE) -o "$$tmp" \

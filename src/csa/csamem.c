@@ -177,6 +177,7 @@ static const char *names[] = {
 
 static int mem_set_rom_dir(const char *param) {
 	names[0] = param;
+	pet_video_set_rom_dir(param);
 	return 0;
 }
 
@@ -197,6 +198,7 @@ static config_t mem_pars[] = {
 
 void mem_init() {
 	config_register(mem_pars);
+	pet_video_set_rom_dir(names[0]);
 
 	mon_register_bank(&physbank);
 

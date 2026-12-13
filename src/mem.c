@@ -182,6 +182,10 @@ int loadrom_int(const char *prefix, const char *filename, uchar *mem, size_t len
 
 static char binprefix[MAXLINE+4];
 
+const char *getbinprefix(void) {
+	return binprefix;
+}
+
 void setbinprefix(char *emu, char *argv0) {
 
 	strncpy(binprefix, argv0, MAXLINE-1);

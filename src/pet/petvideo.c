@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 
 #include "log.h"
 #include "types.h"
@@ -46,7 +47,8 @@ static scnt vrbase = 0;
 
 /* current CRTC register (for register read/write) */
 static scnt reg = 0;
-static const char *character_path = "roms/upet/chargen.rom";
+static const char *character_path;
+static const char *character_dir;
 static unsigned char character_rom[8192];
 static unsigned int character_set, frame;
 static int have_display;
@@ -58,7 +60,7 @@ static int set_character_path(const char *path) {
 
 static config_t video_pars[] = {
 	{ "char-rom", 0, "path", set_character_path,
-	  "xupet character generator image (8192 bytes; default roms/upet/chargen.rom)" },
+	  "character ROM path (default char.rom in the ROM directory)" },
 	{ NULL }
 };
 
@@ -70,24 +72,67 @@ void pet_video_set_charset(unsigned int set) {
 	character_set = set & 1;
 }
 
+void pet_video_set_rom_dir(const char *path) {
+	character_dir = path;
+}
+
+static FILE *open_character_rom(char *path, size_t path_size) {
+	const char *dirs[] = { character_dir, getbinprefix(), "." };
+	size_t i;
+	FILE *fp;
+
+	if (character_path) {
+		if (snprintf(path, path_size, "%s", character_path) >= (int)path_size) {
+			errno = ENAMETOOLONG;
+			return NULL;
+		}
+		return fopen(path, "rb");
+	}
+	for (i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		if (!dirs[i] || !dirs[i][0])
+			continue;
+		if (snprintf(path, path_size, "%s/char.rom", dirs[i]) >= (int)path_size) {
+			errno = ENAMETOOLONG;
+			return NULL;
+		}
+		fp = fopen(path, "rb");
+		if (fp)
+			return fp;
+		if (errno != ENOENT && errno != ENOTDIR)
+			return NULL;
+	}
+	return NULL;
+}
+
 static int load_character_rom(void) {
-	FILE *fp = fopen(character_path, "rb");
+	unsigned char raw[8192];
+	char path[4096] = "";
+	FILE *fp = open_character_rom(path, sizeof(path));
 	size_t n;
-	int extra;
+	unsigned int set, ch, line;
 	memset(character_rom, 0, sizeof(character_rom));
 	if (!fp) {
-		fprintf(stderr, "Cannot open character ROM %s; SDL characters will be blank\n", character_path);
+		fprintf(stderr, "Cannot open character ROM %s: %s; SDL characters will be blank\n",
+			path, strerror(errno));
 		return -1;
 	}
-	n = fread(character_rom, 1, sizeof(character_rom), fp);
-	extra = fgetc(fp);
-	if (n != sizeof(character_rom) || extra != EOF || ferror(fp)) {
-		fprintf(stderr, "Invalid character ROM %s (expected 8192 bytes); SDL characters will be blank\n", character_path);
-		memset(character_rom, 0, sizeof(character_rom));
+	n = fread(raw, 1, sizeof(raw), fp);
+	if ((n != 2048 && n != sizeof(raw)) || fgetc(fp) != EOF || ferror(fp)) {
+		fprintf(stderr, "Invalid character ROM %s (expected 2048 or 8192 bytes); SDL characters will be blank\n", path);
 		fclose(fp);
 		return -1;
 	}
 	fclose(fp);
+	if (n == sizeof(raw)) {
+		memcpy(character_rom, raw, sizeof(raw));
+		return 0;
+	}
+	for (set = 0; set < 2; set++)
+		for (ch = 0; ch < 256; ch++)
+			for (line = 0; line < 8; line++)
+				character_rom[set * 4096 + ch * 16 + line] =
+					raw[set * 1024 + (ch & 127) * 8 + line] ^
+					((ch & 128) ? 0xff : 0);
 	return 0;
 }
 

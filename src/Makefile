@@ -111,6 +111,10 @@ emu65816.o : emu65816.c $(DEPDIR)
 
 depfiles: $(DEPDIR) 
 
+test-crtc-render:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) $(SDLINCLUDE) -o "$$tmp" pet/test_crtc_render.c pet/crtc_render.c && "$$tmp"
+
 test-viccy2:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_viccy2.c upet/viccy2.c && "$$tmp"
@@ -149,14 +153,14 @@ test-updemo:
 $(XCBMLIB):
 	test -d $(XCBMLIB) || mkdir $(XCBMLIB)
 
-xcbm8032: $(XCBMLIB) $(PETOBJ) $(COMMOBJ) $(MONOBJ)
-	cc  -o $(XCBMLIB)/xcbm8032  $(PETOBJ) $(COMMOBJ) $(MONOBJ) $(LIBS)
+xcbm8032: $(XCBMLIB) $(PETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet/sdlkeys.o
+	cc  -o $(XCBMLIB)/xcbm8032  $(PETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet/sdlkeys.o $(LIBS) -ldl
 
 xcbm64: $(XCBMLIB) $(C64OBJ) $(COMMOBJ) $(MONOBJ)
 	cc  -o $(XCBMLIB)/xcbm64  $(C64OBJ) $(COMMOBJ) $(MONOBJ) $(LIBS)
 
-xcsa: $(XCBMLIB) $(CSAOBJ) $(COMMOBJ) $(MONOBJ)
-	cc  -o $(XCBMLIB)/xcsa  $(CSAOBJ) $(COMMOBJ) $(MONOBJ) $(LIBS)
+xcsa: $(XCBMLIB) $(CSAOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet/sdlkeys.o
+	cc  -o $(XCBMLIB)/xcsa  $(CSAOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet/sdlkeys.o $(LIBS) -ldl
 
 xupet: $(XCBMLIB) $(UPETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ)
 	cc  -o $(XCBMLIB)/xupet  $(UPETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) $(LIBS) ../lib65816.a

@@ -1,5 +1,6 @@
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "log.h"
@@ -12,6 +13,10 @@
 #include "petmem.h"
 #include "petvideo.h"
 #include "petio.h"
+#include "config.h"
+#include "graphlib.h"
+#include "crtc_render.h"
+#include "../upet/sdlkeys.h"
 
 /***********************************************************************/
 /* PET video manipulation routines                                     */
@@ -41,6 +46,48 @@ static scnt vrbase = 0;
 
 /* current CRTC register (for register read/write) */
 static scnt reg = 0;
+static const char *character_path = "roms/upet/chargen.rom";
+static unsigned char character_rom[8192];
+static unsigned int character_set, frame;
+static int have_display;
+
+static int set_character_path(const char *path) {
+	character_path = path;
+	return 0;
+}
+
+static config_t video_pars[] = {
+	{ "char-rom", 0, "path", set_character_path,
+	  "xupet character generator image (8192 bytes; default roms/upet/chargen.rom)" },
+	{ NULL }
+};
+
+void pet_video_config_init(void) {
+	config_register(video_pars);
+}
+
+void pet_video_set_charset(unsigned int set) {
+	character_set = set & 1;
+}
+
+static int load_character_rom(void) {
+	FILE *fp = fopen(character_path, "rb");
+	size_t n;
+	int extra;
+	if (!fp) {
+		fprintf(stderr, "Cannot open character ROM %s; SDL display disabled\n", character_path);
+		return -1;
+	}
+	n = fread(character_rom, 1, sizeof(character_rom), fp);
+	extra = fgetc(fp);
+	if (n != sizeof(character_rom) || extra != EOF || ferror(fp)) {
+		fprintf(stderr, "Invalid character ROM %s (expected 8192 bytes); SDL display disabled\n", character_path);
+		fclose(fp);
+		return -1;
+	}
+	fclose(fp);
+	return 0;
+}
 
 void vmem_set(uchar *vramp, scnt mask) {
 	vram = vramp;
@@ -108,12 +155,19 @@ alarm_t clr_vdrive = {
 
 void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(1);
-	set_alarm_clock_plus(&set_vdrive, (int)set_vdrive.data);
+	if (have_display) {
+		crtc_render(graphlib_get_framebuffer(), vram, vrmask, vrbase,
+			    crtc_reg, character_rom + character_set * 4096, frame++);
+		if (graphlib_poll_events())
+			exit(EXIT_SUCCESS);
+		graphlib_update();
+	}
+	set_alarm_clock_plus(&set_vdrive, (int)(intptr_t)set_vdrive.data);
 }
 
 void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(0);
-	set_alarm_clock_plus(&clr_vdrive, (int)clr_vdrive.data);
+	set_alarm_clock_plus(&clr_vdrive, (int)(intptr_t)clr_vdrive.data);
 }
 
 
@@ -126,14 +180,24 @@ int video_init(BUS *bus, int cyclesperframe){
 //	crtc_wr(33,0);
 
 	// 128 cycles VDRIVE pulse
-	set_vdrive.data = (void*)cyclesperframe;
+	set_vdrive.data = (void*)(intptr_t)cyclesperframe;
 	alarm_register(&bus->actx, &set_vdrive);
 	set_alarm_clock(&set_vdrive, 0);
-	clr_vdrive.data = (void*)cyclesperframe;
+	clr_vdrive.data = (void*)(intptr_t)cyclesperframe;
 	alarm_register(&bus->actx, &clr_vdrive);
 	set_alarm_clock(&clr_vdrive, 128);
 
 	updatevideo();
+	if (load_character_rom() == 0 && graphlib_init() == 0) {
+		if (atexit(graphlib_cleanup) != 0) {
+			fprintf(stderr, "Could not register SDL cleanup\n");
+			graphlib_cleanup();
+			exit(EXIT_FAILURE);
+		}
+		have_display = 1;
+		graphlib_set_key_callback(upet_sdl_key_event);
+		graphlib_set_text_callback(upet_sdl_text_event);
+	}
 	return(0);
 }
 
@@ -158,7 +222,8 @@ void vmem_wr(meminfo_t *inf, scnt addr,scnt val ) {
 			addr, inf->page, offset, phys, vrbase);
 */
 
-	if (phys < vrbase || phys > vrbase + 2000) {
+	scnt screen_offset = (phys - vrbase) & vrmask;
+	if (screen_offset >= scrlen) {
 		return;
 	}
 
@@ -169,7 +234,7 @@ void vmem_wr(meminfo_t *inf, scnt addr,scnt val ) {
 		// write col RAM
 	//	colram_wr(offset, val);
 	//} else {
-		wrvid(phys - vrbase, val);
+		wrvid(screen_offset, val);
 	//}
 }
 
@@ -186,6 +251,8 @@ void crtc_wr(scnt xreg,scnt val ) {
 		}
 
 		logout(0, "CRTC reg %d <- %02x", reg, val);
+		if (reg < 16)
+			crtc_reg[reg] = val & 0xff;
 
 		// write to actual register
 		switch(reg) {
@@ -206,6 +273,7 @@ void crtc_wr(scnt xreg,scnt val ) {
 		// CRTC board control register (TODO: CS/A only)
 		// bits 0/1 are vrbase 14/15
 		vrbase = vrbase & 0x3fff | ((val & 0x03) << 14);
+		updatevideo();
 	}
 }
 

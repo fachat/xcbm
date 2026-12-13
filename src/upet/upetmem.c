@@ -27,7 +27,7 @@ static int swap;		// if set, swap FRAM and VRAM
 static int bank;		// where in fram is the low 32k mapped from?
 static int vidblk;		// location of the video window in vram
 static int wprot;		// write protect bits from $e801
-static int vctrl;		// video control
+static int vctrl = 0x40;	// video control
 
 static meminfo_t pet_info[UPETPAGES];
 

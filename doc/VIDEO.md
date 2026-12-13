@@ -41,6 +41,25 @@ After building lib65816, `make -C src test-updemo` runs the committed demo
 headlessly with a synthetic font, a minimal IRQ handler, and shortened waits.
 Rebuild the demo with `cd tests && xa -w -XMASM -XCA65 -o updemo updemo.a65`.
 
+### CRTC emulators
+
+The `xcsa` and `xcbm8032` emulators can display green-on-black text in an
+SDL2 window alongside the curses display. Run `make -C roms/pet char.rom` or
+`make -C roms/csa char.rom` to prepare the character ROM. Like the machine
+ROMs, `char.rom` is searched for in the directory set by `--rom-dir`, then in
+the emulator's `roms/pet` or `roms/csa` directory, then in the current
+directory. `--char-rom=/path/to/image` overrides this search. The 2048-byte
+PET ROM contains two 128-character sets with eight rows per character;
+inverse characters are generated from these. The older 8192-byte xupet-format
+image is also accepted. If the
+image is unavailable or invalid, the SDL window still opens but characters
+are blank and an error is reported. If SDL2 is unavailable, the emulators
+continue with curses alone. SDL keyboard input and window-close handling are
+the same as for xupet.
+
+The CRTC implementation is approximate. In particular, xcbm8032 does not
+yet pass CRTC register writes to the display.
+
 Currently the Viccys support 720x576 at progressive 50Hz or 720x480 at 60 Hz VGA timing. Also, if "TV timing" is selected, "interlace" mode is supported too with half the pixel frequency, and half the vertical resolution. A 12" PET monitor can be used too.
 
 As 80 character with 8 pixel width consume

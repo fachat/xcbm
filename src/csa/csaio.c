@@ -95,6 +95,8 @@ void io_wr(scnt adr, scnt val) {
 		break;
 	case 0x40: 
 		via_wr(&via, adr, val);
+		if ((adr & 15) == VIA_PCR && (val & 0x0c) == 0x0c)
+			pet_video_set_charset((val >> 1) & 1);
 		break;
 	case 0x80:
 		crtc_wr(adr, val);

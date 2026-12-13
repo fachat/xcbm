@@ -13,3 +13,8 @@ void wrvid(scnt, scnt);
 void crtc_wr(scnt, scnt);
 scnt crtc_rd(scnt);
 
+void pet_video_config_init(void);
+void pet_video_set_charset(unsigned int set);
+void pet_video_set_rom_dir(const char *path);
+void pet_video_set_columns(unsigned int columns);
+

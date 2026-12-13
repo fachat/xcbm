@@ -180,5 +180,6 @@ static inline void (*trap6502(scnt a))(CPU*,scnt) {
 
 
 void setbinprefix(char *emuname, char *argv0);
+const char *getbinprefix(void);
 int loadrom(const char *prefix, const char *fname, uchar *mem, size_t len);
 

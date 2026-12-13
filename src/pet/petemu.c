@@ -26,6 +26,7 @@
 #include	"video.h"
 #include	"speed.h"
 #include	"keys.h"
+#include	"petvideo.h"
 #include	"vdrive.h"
 
 
@@ -56,6 +57,7 @@ int main(int argc, char *argv[])
 	setbinprefix("pet", argv[0]);
 
 	config_init();
+	pet_video_config_init();
 
 	// init virtual device table
 	devices_init();

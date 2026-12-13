@@ -5,15 +5,18 @@ ROMS=pet.rom
 BASIC=basic-4-b000.901465-23.bin basic-4-c000.901465-20.bin basic-4-d000.901465-21.bin
 KERNEL=kernal-4.901465-22.bin
 EDIT=edit-4-80-n_unk.bin
+CHAR=characters-2.901447-10.bin
 
-
-all: csa.rom
+all: csa.rom char.rom
 
 %.bin:
 	curl -o $@ $(ARCHIVE)/firmware/computers/pet/$@
 
 empty4k:
 	dd if=/dev/zero of=empty4k bs=4096 count=1
+
+char.rom: $(CHAR)
+	cp $< $@
 
 pet.rom: $(BASIC) $(KERNEL) $(EDIT) empty4k
 	cat empty4k empty4k empty4k $(BASIC) $(EDIT) $(KERNEL) > pet.rom

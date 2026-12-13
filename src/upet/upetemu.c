@@ -35,6 +35,7 @@
 #include	"graphlib.h"
 #include	"viccy2.h"
 #include	"sdlkeys.h"
+#include	"serial.h"
 
 
 void usage(void) {
@@ -67,6 +68,7 @@ static int rtc_set_img(const char *name) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
+	{ "hardware", 'H', "list", upet_hardware_option, "Enable/disable comma-separated UART1,UART2 (off by default)" },
 	{ NULL }
 };
 
@@ -133,7 +135,7 @@ int main(int argc, char *argv[])
 		graphlib_set_text_callback(upet_sdl_text_event);
 	}
 
-	io_init(cpu->bus);	
+	if (io_init(cpu->bus)) exit(EXIT_FAILURE);
 
 	//vdrive_setdrive(8,0,".");
 

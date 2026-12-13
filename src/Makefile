@@ -62,6 +62,8 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/viccy2.o \
 		upet/sdlkeys.o \
 		upet/ctrl.o \
+		upet/serial.o \
+		uart16550.o \
 		upet/spi.o \
 		pet/petkeys.o \
 		pia.o \
@@ -125,6 +127,14 @@ test-viccy2:
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_viccy2.c upet/viccy2.c && "$$tmp"
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_upetmem.c upet/upetmem.c && "$$tmp"
+
+test-uart:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -o "$$tmp" test_uart16550.c uart16550.c && "$$tmp"
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -Ipet -o "$$tmp" \
+		upet/test_serial.c upet/serial.c upet/upetio.c uart16550.c && \
+		"$$tmp" disabled && "$$tmp" one && "$$tmp"
 
 test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

@@ -34,6 +34,7 @@
 
 #include	"graphlib.h"
 #include	"viccy2.h"
+#include	"sdlkeys.h"
 
 
 void usage(void) {
@@ -117,13 +118,20 @@ int main(int argc, char *argv[])
 
 	video_init(cpu->bus, 1000000/60);
 
-	if (graphlib_init() != 0) {
+	int have_display = graphlib_init() == 0;
+	if (!have_display) {
 		logout(0, "graphlib not found - falling back to curses");
-	} else {
-		// init sdl graphics
-		viccy2_init(&cpu->bus->actx);
+	} else if (atexit(graphlib_cleanup) != 0) {
+		logout(0, "could not register SDL cleanup");
+		graphlib_cleanup();
+		exit(EXIT_FAILURE);
 	}
+	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	
+	if (have_display) {
+		graphlib_set_key_callback(upet_sdl_key_event);
+		graphlib_set_text_callback(upet_sdl_text_event);
+	}
 
 	io_init(cpu->bus);	
 

@@ -12,6 +12,7 @@
 #include "mem.h"
 #include "upetmem.h"
 #include "video.h"
+#include "viccy2.h"
 #include "petio.h"
 
 /***********************************************************************/
@@ -125,6 +126,20 @@ void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 
 
 	
+static void display_text(const uchar *cells) {
+	int r, c;
+	for (r = 0; r < VICCY2_TEXT_ROWS; r++) {
+		for (c = 0; c < VICCY2_TEXT_COLS; c++) {
+			uchar b = cells[r * VICCY2_TEXT_COLS + c];
+			chtype ch = b & 0x7f;
+			if (ch < 32) ch += 96;
+			if (b & 0x80) ch |= A_REVERSE;
+			mvaddch(r, c, ch);
+		}
+	}
+	refresh();
+}
+
 int video_init(BUS *bus, int cyclesperframe){
 	int i;
 	update=0;
@@ -143,6 +158,7 @@ int video_init(BUS *bus, int cyclesperframe){
 	vset_width(40);
 
 	updatevideo();
+	viccy2_set_text_callback(display_text);
 	return(0);
 }
 

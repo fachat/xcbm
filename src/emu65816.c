@@ -125,7 +125,14 @@ void struct2cpu(CPU *cpu){
 
 struct CPUEvent timer_ev;
 
-#define	TIMER_INTERVAL	2
+/* Units of 1/100 of a 1 MHz peripheral clock per CPU cycle. */
+static unsigned int peripheral_step = 100;
+static unsigned int peripheral_fraction;
+
+void cpu_set_speed_mode(unsigned int mode) {
+	static const unsigned int steps[] = {100, 50, 25, 8};
+	peripheral_step = steps[mode & 3];
+}
 
 void timer_handler( word32 timestamp ) {
 
@@ -149,11 +156,12 @@ void timer_handler( word32 timestamp ) {
 
 	// handle alarms. This is needed to handle the alarms that create timer
 	// interrupts
-	next(TIMER_INTERVAL);
+	peripheral_fraction += cpu_cycle_count * peripheral_step;
+	next(peripheral_fraction / 100);
+	peripheral_fraction %= 100;
 
-	// currently we do impedance mismatch by calling during
-	// basically every instruction...
-	CPUEvent_schedule( &timer_ev, TIMER_INTERVAL, timer_handler);
+	/* A zero-delay event is dispatched once at the next instruction boundary. */
+	CPUEvent_schedule(&timer_ev, 0, timer_handler);
 }
 
 extern FILE *flog;
@@ -164,7 +172,8 @@ int cpu_run(void){
 
 	CPUEvent_initialize();
 
-	CPUEvent_schedule( &timer_ev, 10000, timer_handler);
+	peripheral_fraction = 0;
+	CPUEvent_schedule(&timer_ev, 0, timer_handler);
 
 	CPU_reset();
 

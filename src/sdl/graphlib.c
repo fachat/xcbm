@@ -32,6 +32,7 @@ typedef SDL_Rect          SDL2_Rect;
 typedef SDL_Keysym        SDL2_Keysym;
 typedef SDL_WindowEvent   SDL2_WindowEvent;
 typedef SDL_KeyboardEvent SDL2_KeyboardEvent;
+typedef SDL_TextInputEvent SDL2_TextInputEvent;
 typedef SDL_Event         SDL2_Event;
 typedef SDL_bool          SDL2_bool;
 typedef Uint32            SDL2_Uint32;
@@ -53,8 +54,11 @@ typedef Sint32            SDL2_Sint32;
 #define SDL2_WINDOWEVENT              SDL_WINDOWEVENT
 #define SDL2_KEYDOWN                  SDL_KEYDOWN
 #define SDL2_KEYUP                    SDL_KEYUP
+#define SDL2_TEXTINPUT                SDL_TEXTINPUT
 #define SDL2_WINDOWEVENT_RESIZED      SDL_WINDOWEVENT_RESIZED
 #define SDL2_WINDOWEVENT_SIZE_CHANGED SDL_WINDOWEVENT_SIZE_CHANGED
+#define SDL2_WINDOWEVENT_FOCUS_LOST   SDL_WINDOWEVENT_FOCUS_LOST
+#define SDL2_WINDOWEVENT_CLOSE        SDL_WINDOWEVENT_CLOSE
 
 #else /* HAVE_SDL2_HEADERS */
 
@@ -105,10 +109,13 @@ typedef struct SDL2_Rect     SDL2_Rect;
 #define SDL2_WINDOWEVENT 0x200u
 #define SDL2_KEYDOWN     0x300u
 #define SDL2_KEYUP       0x301u
+#define SDL2_TEXTINPUT   0x303u
 
 /* SDL_WindowEventID values */
 #define SDL2_WINDOWEVENT_RESIZED      5
 #define SDL2_WINDOWEVENT_SIZE_CHANGED 6
+#define SDL2_WINDOWEVENT_FOCUS_LOST   13
+#define SDL2_WINDOWEVENT_CLOSE        14
 
 /*
  * SDL_Keysym (16 bytes):
@@ -171,6 +178,11 @@ typedef struct {
     SDL2_Keysym keysym;
 } SDL2_KeyboardEvent;
 
+typedef struct {
+    SDL2_Uint32 type, timestamp, windowID;
+    char text[32];
+} SDL2_TextInputEvent;
+
 /*
  * SDL_Event union (56 bytes, matching SDL2 ABI).
  * The padding array forces the union to the correct size so that
@@ -180,6 +192,7 @@ typedef union {
     SDL2_Uint32        type;
     SDL2_WindowEvent   window;
     SDL2_KeyboardEvent key;
+    SDL2_TextInputEvent text;
     uint8_t            padding[56];
 } SDL2_Event;
 
@@ -220,6 +233,8 @@ static struct {
                                  const SDL2_Rect *dstrect);
     void           (*RenderPresent)(SDL2_Renderer *renderer);
     int            (*PollEvent)(SDL2_Event *event);
+    void           (*StartTextInput)(void);
+    void           (*StopTextInput)(void);
 } g_sdl;
 
 /*
@@ -281,6 +296,8 @@ static int load_sdl2(void)
     LOAD_SDL2(RenderCopy);
     LOAD_SDL2(RenderPresent);
     LOAD_SDL2(PollEvent);
+    LOAD_SDL2(StartTextInput);
+    LOAD_SDL2(StopTextInput);
 
 #undef LOAD_SDL2
 
@@ -300,6 +317,7 @@ static graphlib_pixel_t g_framebuffer[GRAPHLIB_HEIGHT * GRAPHLIB_WIDTH];
 
 /* Optional keyboard callback */
 static graphlib_key_callback_t g_key_callback = NULL;
+static graphlib_text_callback_t g_text_callback = NULL;
 
 /* -------------------------------------------------------------------------
  * Public API
@@ -392,6 +410,7 @@ int graphlib_init(void)
     /* Clear the framebuffer to black */
     memset(g_framebuffer, 0, sizeof(g_framebuffer));
 
+    g_sdl.StartTextInput();
     return 0;
 }
 
@@ -434,18 +453,27 @@ int graphlib_poll_events(void)
     while (g_sdl.PollEvent(&event)) {
         switch (event.type) {
         case SDL2_QUIT:
+            if (g_key_callback)
+                g_key_callback(0, -1, 0);
             return 1;
 
         case SDL2_WINDOWEVENT:
+            if (event.window.event == SDL2_WINDOWEVENT_CLOSE) {
+                if (g_key_callback)
+                    g_key_callback(0, -1, 0);
+                return 1;
+            }
             if (event.window.event == SDL2_WINDOWEVENT_RESIZED ||
                 event.window.event == SDL2_WINDOWEVENT_SIZE_CHANGED) {
                 /* Re-render the current framebuffer contents at the new size */
                 graphlib_update();
             }
+            if (event.window.event == SDL2_WINDOWEVENT_FOCUS_LOST && g_key_callback)
+                g_key_callback(0, -1, 0);
             break;
 
         case SDL2_KEYDOWN:
-            if (g_key_callback) {
+            if (g_key_callback && !event.key.repeat) {
                 g_key_callback(
                     (int)event.key.keysym.sym,
                     (int)event.key.keysym.scancode,
@@ -464,16 +492,30 @@ int graphlib_poll_events(void)
             }
             break;
 
+        case SDL2_TEXTINPUT:
+            if (g_text_callback) {
+                event.text.text[sizeof(event.text.text) - 1] = '\0';
+                g_text_callback(event.text.text);
+            }
+            break;
+
         default:
             break;
         }
     }
+    if (g_key_callback)
+        g_key_callback(0, -2, 0);
     return 0;
 }
 
 void graphlib_set_key_callback(graphlib_key_callback_t cb)
 {
     g_key_callback = cb;
+}
+
+void graphlib_set_text_callback(graphlib_text_callback_t cb)
+{
+    g_text_callback = cb;
 }
 
 void graphlib_cleanup(void)
@@ -491,11 +533,13 @@ void graphlib_cleanup(void)
         g_window = NULL;
     }
     if (g_sdl_handle) {
+        g_sdl.StopTextInput();
         g_sdl.Quit();
         dlclose(g_sdl_handle);
         g_sdl_handle = NULL;
     }
     g_key_callback = NULL;
+    g_text_callback = NULL;
 }
 
 void graphlib_delay(unsigned int ms)

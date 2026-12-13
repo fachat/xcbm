@@ -2,6 +2,8 @@ ARCHIVE=http://www.zimmers.net/anonftp/pub/cbm
 
 ROMS=petbasic4.rom petkernel4.rom petedit4.rom
 
+CHAR=characters-2.901447-10.bin
+
 all: $(ROMS)
 
 %.bin:

@@ -41,7 +41,7 @@ typedef uint8_t graphlib_pixel_t;
  *
  * @param keycode  SDL virtual key code (SDL_Keycode)
  * @param scancode SDL physical scan code (SDL_Scancode)
- * @param pressed  1 when the key is pressed, 0 when released
+ * @param pressed  1 when pressed, 2 for a host repeat, 0 when released
  * A scancode of -1 indicates that the window lost focus or is closing;
  * release any keys held by the window.
  * A scancode of -2 marks the end of an event polling batch.

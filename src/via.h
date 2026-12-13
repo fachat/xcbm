@@ -53,7 +53,8 @@ typedef struct {
 
 	uchar (*get_port_b_in)(uchar origdata);
 	void (*set_port_b_out)(uchar data, uchar dir);
-	void (*set_cb2_out)(uchar flag);
+	void (*set_cb1_out)(uchar flag, CLOCK clock);
+	void (*set_cb2_out)(uchar flag, CLOCK clock);
 
 	// internal state
 	//
@@ -71,6 +72,10 @@ typedef struct {
 
 	// shift register
 	uchar sr;
+	uchar sr_count;
+	uchar sr_active;
+	uchar sr_cb1;
+	uchar sr_cb2;
 
 	alarm_t sralarm;
 

@@ -18,5 +18,7 @@ void key_host_event(int slot, int key, int pressed);
 /* Translate a host character, overriding host Shift for this key. */
 void key_host_digit_event(int slot, int key, int shifted, int pressed);
 void key_host_text(int key, int shifted);
+void key_host_text_repeat(int key, int shifted, int slot);
+void key_host_cancel_repeat(int slot);
 void key_host_release_all(void);
 

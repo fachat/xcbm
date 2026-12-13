@@ -98,8 +98,7 @@ int main(int argc, char *argv[])
 	mon_init();
 	mon_register_cpu(cpu);
 
-	// 200% speed for now
-	speed_set_percent(1000);
+	speed_set_percent(100);
 
 	// TODO: move that into CPU struct
 	//dismode=1;

@@ -473,11 +473,11 @@ int graphlib_poll_events(void)
             break;
 
         case SDL2_KEYDOWN:
-            if (g_key_callback && !event.key.repeat) {
+            if (g_key_callback) {
                 g_key_callback(
                     (int)event.key.keysym.sym,
                     (int)event.key.keysym.scancode,
-                    1
+                    event.key.repeat ? 2 : 1
                 );
             }
             break;

@@ -69,6 +69,8 @@ int main(void) {
 	assert(key_read_cols(8) == 0x7f && key_read_cols(3) == 0xff);
 	terminal_char = '/';
 	key_irq(0);
+	assert(key_read_cols(3) == 0xff && key_read_cols(8) == 0xff);
+	key_irq(0);
 	assert(key_read_cols(3) == 0x7f && key_read_cols(8) == 0xff);
 	key_irq(0);
 	assert(key_read_cols(3) == 0xff && key_read_cols(8) == 0xff);

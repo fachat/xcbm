@@ -18,14 +18,84 @@ static void t1alarm_cb(alarm_t *, CLOCK);
 
 inline static void update_int(VIA *via_context, CLOCK rclk)
 {
-	// VICE update_myviairq_rclk()
-#if 0
-	(via->set_int)(via_context, via_context->int_num,
-		(via_context->ifr & via_context->ier & 0x7f)
-		? via_context->irq_line : 0, rclk);
-#endif
+	if (via_context->set_interrupt)
+		via_context->set_interrupt(via_context->int_num,
+			(via_context->ifr & via_context->ier & 0x7f) != 0);
 }
 
+static int sr_mode(VIA *via) { return (via->acr >> 2) & 7; }
+static int sr_timer_mode(int mode) { return mode == 1 || mode == 4 || mode == 5; }
+static int sr_internal_mode(int mode) { return sr_timer_mode(mode) || mode == 2 || mode == 6; }
+
+static void sr_cb1_out(VIA *via, uchar level, CLOCK clock)
+{
+	if (via->sr_cb1 != level) {
+		via->sr_cb1 = level;
+		if (via->set_cb1_out) via->set_cb1_out(level, clock);
+	}
+}
+
+static void sr_cb2_out(VIA *via, uchar level, CLOCK clock)
+{
+	if (via->sr_cb2 != level) {
+		via->sr_cb2 = level;
+		if (via->set_cb2_out) via->set_cb2_out(level, clock);
+	}
+}
+
+static void sr_edge(VIA *via, uchar level, CLOCK clock)
+{
+	int mode = sr_mode(via);
+	if (!via->sr_active) return;
+	if (mode >= 4 && !level) {
+		uchar bit = via->sr >> 7;
+		sr_cb2_out(via, bit, clock);
+		via->sr = (via->sr << 1) | bit;
+		via->sr_count++;
+	} else if (mode > 0 && mode < 4 && level) {
+		via->sr = (via->sr << 1) | via->last_cb2;
+		via->sr_count++;
+	}
+	if (via->sr_count == 8 && (mode < 4 || mode == 7 || level)) {
+		via->sr_count = 0;
+		if (mode != 4) {
+			via->sr_active = 0;
+			via->ifr |= VIA_IM_SR;
+			update_int(via, clock);
+		}
+	}
+}
+
+static void sr_alarm_cb(alarm_t *alarm, CLOCK current)
+{
+	VIA *via = alarm->data;
+	CLOCK clock = alarm->clk;
+	int mode = sr_mode(via);
+	uchar level = !via->sr_cb1;
+	sr_cb1_out(via, level, clock);
+	sr_edge(via, level, clock);
+	if (via->sr_active && sr_internal_mode(mode))
+		set_alarm_clock(alarm, clock + (sr_timer_mode(mode) ? via->t2ll + 2 : 1));
+	else
+		clr_alarm_clock(alarm);
+}
+
+static void sr_start(VIA *via, CLOCK clock, int writing)
+{
+	int mode = sr_mode(via);
+	int running = via->sr_active;
+	via->ifr &= ~VIA_IM_SR;
+	update_int(via, clock);
+	if (running && !writing && mode != 3 && mode != 7) return;
+	via->sr_count = 0;
+	via->sr_active = mode != 0;
+	if (running && via->sralarm.clk != CLOCK_MAX) return;
+	clr_alarm_clock(&via->sralarm);
+	if (sr_internal_mode(mode)) {
+		sr_cb1_out(via, 1, clock);
+		set_alarm_clock(&via->sralarm, clock + (sr_timer_mode(mode) ? via->t2ll + 2 : 2));
+	}
+}
 #define	FULL_CYCLE_2	2
 /*
  * Get the current Timer 1 value.
@@ -183,7 +253,7 @@ void via_wr(VIA *via, scnt addr, uchar val) {
 		via->t1lh = val;
 		update_viatal(via, rclk);
 		// update interrupt flag (Note Synertek datasheet seems wrong here)
-		via->ifr &= VIA_IM_T1;
+		via->ifr &= ~VIA_IM_T1;
 		update_int(via, rclk);
 		break;
 	case VIA_T2LL:	// T2CL is read only
@@ -202,6 +272,8 @@ void via_wr(VIA *via, scnt addr, uchar val) {
 			via->tbi = rclk + via->t2cl + 1;
 			//alarm_set(via_context->t2_alarm, via_context->tbi);
 		}
+		if (via->sr_active && sr_timer_mode(sr_mode(via)))
+			set_alarm_clock(&via->sralarm, rclk + via->t2ll + 2);
 
 		/* Clear T2 interrupt */
 		via->ifr &= ~VIA_IM_T2;
@@ -209,15 +281,41 @@ void via_wr(VIA *via, scnt addr, uchar val) {
 		break;
 	case VIA_SR:
 		via->sr = val;
+		sr_start(via, rclk, 1);
 		break;
 	case VIA_ACR: 
+		if ((via->acr ^ val) & 0x1c) {
+			int was_active = via->sr_active;
+			int mode = (val >> 2) & 7;
+			clr_alarm_clock(&via->sralarm);
+			via->sr_active = mode && (was_active || mode == 4);
+			if (via->sr_count == 8 && mode > 0 && mode < 4)
+				via->sr_count = 0;
+			via->acr = val;
+			if (via->sr_active && sr_internal_mode(mode)) {
+				sr_cb1_out(via, 1, rclk);
+				set_alarm_clock(&via->sralarm, rclk + (sr_timer_mode(mode) ? via->t2ll + 2 : 2));
+			} else if (mode == 0) {
+				via->sr_count = 0;
+			}
+		}
 		via->acr = val;
+		if (!(val & 0x1c)) {
+			sr_cb1_out(via, 1, rclk);
+			sr_cb2_out(via, (via->pcr & 0xc0) == 0xc0 ?
+				(via->pcr >> 5) & 1 : 1, rclk);
+		} else if ((val & 0x1c) < 0x10) {
+			sr_cb2_out(via, 1, rclk);
+		}
 		break;
 	case VIA_PCR:
 		via->pcr = val;
+		if (!(via->acr & 0x1c) && (val & 0xc0) == 0xc0)
+			sr_cb2_out(via, (val >> 5) & 1, rclk);
 		break;
 	case VIA_IFR:
-		via->ifr = val;
+		via->ifr &= ~(val & 0x7f);
+		update_int(via, rclk);
 		break;
 	case VIA_IER:
 		if (val & VIA_IM_IRQ) {
@@ -227,6 +325,7 @@ void via_wr(VIA *via, scnt addr, uchar val) {
 			/* clear interrupts */
 			via->ier &= ~val;
 		}
+		update_int(via, rclk);
 		break;	
 	}
 }
@@ -284,6 +383,7 @@ uchar via_rd(VIA *via, scnt addr) {
 		break;
 	case VIA_SR:
 		rv = via->sr;
+		sr_start(via, rclk, 0);
 		break;
 	case VIA_ACR:
 		rv = via->acr;
@@ -311,9 +411,17 @@ void via_ca1(VIA *via, uchar flag);
 
 void via_ca2(VIA *via, uchar flag);
 
-void via_cb1(VIA *via, uchar flag);
+void via_cb1(VIA *via, uchar flag) {
+	uchar level = !!flag;
+	int mode = sr_mode(via);
+	if (level != via->last_cb1 && (mode == 3 || mode == 7))
+		sr_edge(via, level, via->bus->actx.clk);
+	via->last_cb1 = level;
+}
 
-void via_cb2(VIA *via, uchar flag);
+void via_cb2(VIA *via, uchar flag) {
+	via->last_cb2 = !!flag;
+}
 
 
 void via_init(VIA *via, BUS *bus, const char *name) {
@@ -326,10 +434,13 @@ void via_init(VIA *via, BUS *bus, const char *name) {
 	via->tal = 0xffff;
 	via->t2cl = 0xff;
 	via->t2ch = 0xff;
+	via->t2ll = 0xff;
+	via->last_cb1 = via->last_cb2 = 1;
+	via->sr_cb1 = via->sr_cb2 = 1;
 
 	alarm_init(&via->t1alarm, "VIA T1", &bus->actx, t1alarm_cb, via);
 	alarm_init(&via->t2alarm, "VIA T2", &bus->actx, NULL, via);
-	alarm_init(&via->sralarm, "VIA SR", &bus->actx, NULL, via);
+	alarm_init(&via->sralarm, "VIA SR", &bus->actx, sr_alarm_cb, via);
 
 	update_int(via, bus->actx.clk);
 }

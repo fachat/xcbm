@@ -16,6 +16,7 @@
 #include "pia.h"
 #include "via.h"
 #include "parallel.h"
+#include "sound.h"
 
 
 // PIA1
@@ -213,6 +214,8 @@ int piavia_init(BUS *bus) {
 
 	via.get_port_b_in = via_get_portb;
 	via.set_port_b_out = via_set_portb;
+	if (sound_init(&bus->actx, 1000000) == 0)
+		via.set_cb2_out = sound_set_level;
 
 	// interrupts
 	via.set_interrupt = cpu_set_irq;

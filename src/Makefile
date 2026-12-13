@@ -31,7 +31,7 @@ COMMOBJ = 	curses.o \
 		config.o \
 		stop.o \
 
-SDLOBJ =	sdl/graphlib.o
+SDLOBJ =	sdl/graphlib.o sdl/sound.o
 
 C64OBJ = 	c64/mem64.o \
 		c64/emu64.o \
@@ -113,6 +113,17 @@ emu65816.o : emu65816.c $(DEPDIR)
 
 depfiles: $(DEPDIR) 
 
+test-via:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -o "$$tmp" test_via.c via.c && "$$tmp"
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" sdl/test_sound.c -ldl && "$$tmp"
+	@dir=$$(mktemp -d); trap 'rm -f "$$dir/libSDL2-2.0.so.0" "$$dir/test"; rmdir "$$dir"' EXIT; \
+	$(CC) $(CFLAGS) -shared -fPIC -o "$$dir/libSDL2-2.0.so.0" sdl/test_audio_device.c && \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$dir/test" sdl/test_via_audio.c via.c sdl/sound.c -ldl && \
+	LD_LIBRARY_PATH="$$dir" "$$dir/test" && \
+	XCBM_TEST_NO_AUDIO=1 LD_LIBRARY_PATH="$$dir" "$$dir/test"
+
 test-crtc-render:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) $(SDLINCLUDE) -o "$$tmp" pet/test_crtc_render.c pet/crtc_render.c && "$$tmp"
@@ -181,7 +192,7 @@ xcsa: $(XCBMLIB) $(CSAOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet
 	cc  -o $(XCBMLIB)/xcsa  $(CSAOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) pet/crtc_render.o upet/sdlkeys.o $(LIBS) -ldl
 
 xupet: $(XCBMLIB) $(UPETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ)
-	cc  -o $(XCBMLIB)/xupet  $(UPETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) $(LIBS) ../lib65816.a
+	cc  -o $(XCBMLIB)/xupet  $(UPETOBJ) $(COMMOBJ) $(MONOBJ) $(SDLOBJ) $(LIBS) ../lib65816.a -ldl
 
 clean:
 	rm -f $(COMMOBJ) $(C64OBJ) $(PETOBJ) $(MONOBJ) xcbm.dep c64.log

@@ -4,9 +4,10 @@
 
 void crtc_render(graphlib_pixel_t *pixels, const unsigned char *vram,
 		 unsigned int mask, unsigned int base, const int *regs,
-		 const unsigned char *charset, unsigned int frame)
+		 const unsigned char *charset, unsigned int frame,
+		 unsigned int display_columns)
 {
-	unsigned int columns = regs[1] ? regs[1] : 80;
+	unsigned int columns = display_columns ? display_columns : (regs[1] ? regs[1] : 80);
 	unsigned int rows = regs[6] ? regs[6] : 25;
 	unsigned int height = regs[9] ? (regs[9] & 31) + 1 : 8;
 	unsigned int cursor = ((regs[14] & 0x3f) << 8) | regs[15];

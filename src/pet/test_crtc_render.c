@@ -18,7 +18,7 @@ int main(void)
 	charset[32] = 0x40;
 	vram[4095] = 1;
 	vram[0] = 2;
-	crtc_render(pixels, vram, 4095, 4095, regs, charset, 0);
+	crtc_render(pixels, vram, 4095, 4095, regs, charset, 0, 0);
 	left = (GRAPHLIB_WIDTH - 16) / 2;
 	top = (GRAPHLIB_HEIGHT - 16) / 2;
 	offset = top * GRAPHLIB_WIDTH + left;
@@ -33,7 +33,7 @@ int main(void)
 	regs[11] = 0;
 	regs[14] = 0x0f;
 	regs[15] = 0xff;
-	crtc_render(pixels, vram, 4095, 4095, regs, charset, 0);
+	crtc_render(pixels, vram, 4095, 4095, regs, charset, 0, 0);
 	assert(pixels[offset] == 0);
 	assert(pixels[offset + 1] == GRAPHLIB_RGB(0, 255, 0));
 	assert(pixels[offset + GRAPHLIB_WIDTH * 2] == 0);

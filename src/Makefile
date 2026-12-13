@@ -118,7 +118,7 @@ test-crtc-render:
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" pet/test_video_start.c \
 		pet/petvideo.c pet/petio.c pet/crtc_render.c curses.c -lncurses && \
 		"$$tmp" missing && "$$tmp" invalid && "$$tmp" valid && \
-		"$$tmp" pet && "$$tmp" default && "$$tmp" binary && "$$tmp" unavailable
+		"$$tmp" pet && "$$tmp" default && "$$tmp" binary && "$$tmp" csa && "$$tmp" unavailable
 
 test-viccy2:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

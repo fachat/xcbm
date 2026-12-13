@@ -51,6 +51,7 @@ static const char *character_path;
 static const char *character_dir;
 static unsigned char character_rom[8192];
 static unsigned int character_set, frame;
+static unsigned int display_columns;
 static int have_display;
 
 static int set_character_path(const char *path) {
@@ -70,6 +71,10 @@ void pet_video_config_init(void) {
 
 void pet_video_set_charset(unsigned int set) {
 	character_set = set & 1;
+}
+
+void pet_video_set_columns(unsigned int columns) {
+	display_columns = columns;
 }
 
 void pet_video_set_rom_dir(const char *path) {
@@ -204,7 +209,8 @@ void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(1);
 	if (have_display) {
 		crtc_render(graphlib_get_framebuffer(), vram, vrmask, vrbase,
-			    crtc_reg, character_rom + character_set * 4096, frame++);
+			    crtc_reg, character_rom + character_set * 4096, frame++,
+			    display_columns);
 		if (graphlib_poll_events())
 			exit(EXIT_SUCCESS);
 		graphlib_update();
@@ -223,6 +229,7 @@ int video_init(BUS *bus, int cyclesperframe){
 	int i;
 	update=0;
 	for(i=0;i<16;i++) crtc_reg[i]=0;
+	crtc_reg[10] = 0x20;
 	//screenadr=0x8000;
 //	crtc_wr(33,0);
 

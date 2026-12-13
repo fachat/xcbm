@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
 	if (!strcmp(argv[1], "valid"))
 		assert(fwrite(rom, 1, sizeof(rom), fp) == sizeof(rom));
 	else if (!strcmp(argv[1], "pet") || !strcmp(argv[1], "default") ||
+		 !strcmp(argv[1], "csa") ||
 		 !strcmp(argv[1], "binary")) {
 		memset(rom, 0, sizeof(rom));
 		rom[8] = 0x80;
@@ -93,6 +94,8 @@ int main(int argc, char **argv) {
 	memset(vram, 1, sizeof(vram));
 	vmem_set(vram, 4095);
 	pet_video_config_init();
+	if (!strcmp(argv[1], "csa"))
+		pet_video_set_columns(80);
 	pet_video_set_rom_dir(!strcmp(argv[1], "binary") ? "/nonexistent/xcbm" : dir);
 	if (!strcmp(argv[1], "binary"))
 		binary_dir = dir;
@@ -100,6 +103,11 @@ int main(int argc, char **argv) {
 	if (strcmp(argv[1], "default") && strcmp(argv[1], "binary"))
 		assert(options[0].set_param(path) == 0);
 	assert(video_init(&bus, 1000) == 0);
+	if (!strcmp(argv[1], "csa")) {
+		crtc_wr(0, 1);
+		crtc_wr(1, 40);
+		vram[40] = 0;
+	}
 	assert(init_calls == 1);
 	advance_clock(&bus.actx, 1);
 	assert(polls == !no_sdl && updates == !no_sdl);
@@ -107,8 +115,22 @@ int main(int argc, char **argv) {
 	if (!no_sdl)
 		assert(framebuffer[pixel] == ((!strcmp(argv[1], "valid") ||
 			!strcmp(argv[1], "pet") || !strcmp(argv[1], "default") ||
-			!strcmp(argv[1], "binary")) ?
+			!strcmp(argv[1], "binary") || !strcmp(argv[1], "csa")) ?
 			GRAPHLIB_RGB(0, 255, 0) : 0));
+	if (!strcmp(argv[1], "pet") || !strcmp(argv[1], "default") ||
+	    !strcmp(argv[1], "binary") || !strcmp(argv[1], "csa")) {
+		assert(framebuffer[88 * GRAPHLIB_WIDTH + 40] == GRAPHLIB_RGB(0, 255, 0));
+		assert(framebuffer[88 * GRAPHLIB_WIDTH + 41] == 0);
+	}
+	if (!strcmp(argv[1], "csa")) {
+		assert(framebuffer[88 * GRAPHLIB_WIDTH + 40 + 79 * 8] == GRAPHLIB_RGB(0, 255, 0));
+		assert(framebuffer[104 * GRAPHLIB_WIDTH + 40] == GRAPHLIB_RGB(0, 255, 0));
+		crtc_wr(0, 1);
+		crtc_wr(1, 80);
+		advance_clock(&bus.actx, 1000);
+		assert(framebuffer[88 * GRAPHLIB_WIDTH + 40 + 79 * 8] == GRAPHLIB_RGB(0, 255, 0));
+		assert(framebuffer[104 * GRAPHLIB_WIDTH + 40] == GRAPHLIB_RGB(0, 255, 0));
+	}
 	if (!strcmp(argv[1], "pet") || !strcmp(argv[1], "default") ||
 	    !strcmp(argv[1], "binary")) {
 		vram[1] = 0x81;

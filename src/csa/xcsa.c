@@ -58,6 +58,8 @@ int main(int argc, char *argv[])
 
 	config_init();
 	pet_video_config_init();
+	/* The CS/A text display uses 80 columns even with PET CRTC timing. */
+	pet_video_set_columns(80);
 
 	// init virtual device table
 	devices_init();

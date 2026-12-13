@@ -13,6 +13,7 @@
 #include "via.h"
 #include "serial.h"
 #include "upetemu.h"
+#include "rtc.h"
 
 static unsigned int irqs;
 PIA pia1, pia2;
@@ -47,6 +48,7 @@ int main(int argc, char **argv) {
 	char line[128], path1[100], path2[100], c;
 	memset(&bus, 0, sizeof(bus));
 	alarm_context_init(&bus.actx, "test");
+	rtc_init();
 	if (argc > 1 && !strcmp(argv[1], "disabled")) {
 		assert(upet_hardware_option("UART1,+UART2,-UART1,-UART2") == 0);
 		assert(upet_hardware_option("UART1,invalid") != 0);
@@ -58,6 +60,15 @@ int main(int argc, char **argv) {
 	}
 	if (argc > 1 && !strcmp(argv[1], "one")) {
 		assert(upet_hardware_option("UART1,+UART2,-UART1") == 0);
+		assert(upet_hardware_option("RTC=20240229-2359,-UART1") == 0);
+		assert(upet_hardware_option("RTC=20230229-2359") != 0);
+		assert(upet_hardware_option("RTC=20250101-0000,invalid") != 0);
+		assert(upet_hardware_option("+RTC=20250101-0000") != 0);
+		rtc_select(true);
+		rtc_handle(0x13);
+		rtc_handle(5);
+		assert(rtc_handle(0xff) == 0x29);
+		rtc_select(false);
 		assert(io_init(&bus) == 0 && bus.actx.num_alarms == 1);
 		assert(io_rd(0xe81d) == 0 && io_rd(0xe82d) == 0x60);
 		return 0;

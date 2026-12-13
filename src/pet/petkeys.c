@@ -288,7 +288,7 @@ void key_init(BUS *bus) {
 #define	ADD	{ 7, 	0x7f }
 #define	K_P	{ 3,	0xef }
 #define	K_L	{ 4,	0xef }
-#define	DASH	{ 3,	0x7f }
+#define	DASH	{ 8,	0x7f }
 #define	DOT	{ 9, 	0xbf }
 #define	COLON	{ 5, 	0xef }
 #define	AT	{ 8, 	0xfd }

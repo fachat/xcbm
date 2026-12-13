@@ -15,7 +15,12 @@ char *logout_x(const char *file, int line, int level, char *format, ...) {
 	(void)file; (void)line; (void)level; (void)format;
 	return NULL;
 }
-int esc_getch(void) { return -1; }
+static int terminal_char = -1;
+int esc_getch(void) {
+	int c = terminal_char;
+	terminal_char = -1;
+	return c;
+}
 int stop_ack_flag(void) { return 0; }
 void key_irq(scnt adr);
 
@@ -57,6 +62,26 @@ int main(void) {
 	graphlib_set_key_callback(upet_sdl_key_event);
 	graphlib_set_text_callback(upet_sdl_text_event);
 	pump();
+
+	/* Both input paths must distinguish the PET minus and slash keys. */
+	terminal_char = '-';
+	key_irq(0);
+	assert(key_read_cols(8) == 0x7f && key_read_cols(3) == 0xff);
+	terminal_char = '/';
+	key_irq(0);
+	assert(key_read_cols(3) == 0x7f && key_read_cols(8) == 0xff);
+	key_irq(0);
+	assert(key_read_cols(3) == 0xff && key_read_cols(8) == 0xff);
+	push_text("-/");
+	pump();
+	key_irq(0);
+	assert(key_read_cols(8) == 0x7f && key_read_cols(3) == 0xff);
+	key_irq(0);
+	assert(key_read_cols(8) == 0xff && key_read_cols(3) == 0xff);
+	key_irq(0);
+	assert(key_read_cols(3) == 0x7f && key_read_cols(8) == 0xff);
+	key_irq(0);
+	assert(key_read_cols(3) == 0xff && key_read_cols(8) == 0xff);
 
 	push_key(SDL_KEYDOWN, SDLK_LSHIFT, SDL_SCANCODE_LSHIFT);
 	push_key(SDL_KEYDOWN, SDLK_1, SDL_SCANCODE_1);

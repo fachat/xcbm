@@ -18,6 +18,8 @@ int main(void)
 	VIA via;
 	void *lib;
 	unsigned int (*received)(void), (*crossings)(void);
+	unsigned int (*first_count)(void), (*first_nonzero)(void);
+	int (*consume)(unsigned int);
 	alarm_context_init(&bus.actx, "test");
 	via_init(&via, &bus, "test");
 	if (getenv("XCBM_TEST_NO_AUDIO")) {
@@ -28,14 +30,32 @@ int main(void)
 	assert(lib);
 	*(void **)(&received) = dlsym(lib, "test_received");
 	*(void **)(&crossings) = dlsym(lib, "test_crossings");
-	assert(received && crossings);
+	*(void **)(&first_count) = dlsym(lib, "test_first_count");
+	*(void **)(&first_nonzero) = dlsym(lib, "test_first_nonzero");
+	*(void **)(&consume) = dlsym(lib, "test_consume");
+	assert(received && crossings && first_count && first_nonzero && consume);
 	assert(sound_init(&bus.actx, 1000000) == 0);
+	assert(first_count() == 2205 && first_nonzero() == 0);
+	if (getenv("XCBM_TEST_TIMING")) {
+		unsigned int i, previous = 0;
+		for (i = 1; i <= 200; i++) {
+			unsigned int elapsed = i * 16 * 44100 / 1000;
+			/* The audio thread consumes while the CPU sleeps for 16 ms. */
+			assert(consume(elapsed - previous) == 0);
+			previous = elapsed;
+			advance_clock(&bus.actx, 16000);
+		}
+		sound_cleanup();
+		dlclose(lib);
+		puts("SDL audio throttle timing passed");
+		return 0;
+	}
 	via.set_cb2_out = sound_set_level;
 	via_wr(&via, VIA_T2LL, 248);
 	via_wr(&via, VIA_ACR, 4 << 2);
 	via_wr(&via, VIA_SR, 0x55);
 	advance_clock(&bus.actx, 1000000);
-	assert(received() == 44100);
+	assert(received() == 44100 + 2205);
 	assert(crossings() >= 1996 && crossings() <= 2000);
 	sound_cleanup();
 	dlclose(lib);

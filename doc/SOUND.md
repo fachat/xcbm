@@ -6,4 +6,6 @@ mono SDL2 audio. SDL2 is loaded at runtime; if the library or an audio device
 is unavailable, emulation continues without sound and logs the reason.
 
 These machines run at 100% speed by default so that sound plays at its intended
-pitch. If the emulator cannot keep up with real time, audio may break up.
+pitch. The audio device is primed with 50 ms of silence to avoid underruns
+while the emulator's speed limiter sleeps. If the emulator cannot keep up with
+real time, audio may break up.

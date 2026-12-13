@@ -12,6 +12,8 @@
 #define SAMPLE_RATE 44100
 #define AMPLITUDE 6000
 #define CHUNK_SAMPLES 512
+#define AUDIO_PREROLL_SAMPLES (SAMPLE_RATE / 20)
+#define FILTER_SCALE 65536
 
 #ifdef HAVE_SDL2_HEADERS
 #include <SDL2/SDL.h>
@@ -53,7 +55,7 @@ static CLOCK last_clock;
 static uint64_t phase;
 static int64_t integral;
 static int level = 1;
-static int32_t dc;
+static int64_t dc;
 static int16_t samples[CHUNK_SAMPLES];
 static unsigned int sample_count;
 
@@ -84,10 +86,10 @@ static void render_until(CLOCK now)
 			phase += part;
 			units -= part;
 			if (phase == clock_rate) {
-				int32_t value = integral / clock_rate;
+				int64_t value = integral * FILTER_SCALE / clock_rate;
 				/* AC coupling removes the stationary CB2 level. */
 				dc += (value - dc) / 256;
-				samples[sample_count++] = value - dc;
+				samples[sample_count++] = (value - dc) / FILTER_SCALE;
 				phase = 0;
 				integral = 0;
 				if (sample_count == CHUNK_SAMPLES) flush_samples();
@@ -175,12 +177,24 @@ int sound_init(alarm_context_t *clock, unsigned int cycles_per_second)
 		sound_cleanup();
 		return -1;
 	}
+	/* Keep the device fed while the 16 ms CPU speed limiter sleeps. */
+	{
+		int16_t silence[AUDIO_PREROLL_SAMPLES] = {0};
+		if (sdl.QueueAudio(device, silence, sizeof(silence)) < 0) {
+			logout(0, "SDL audio preroll failed: %s", sdl.GetError());
+			sdl.CloseAudioDevice(device);
+			device = 0;
+			sdl.QuitSubSystem(0x10);
+			sound_cleanup();
+			return -1;
+		}
+	}
 	clock_rate = cycles_per_second;
 	last_clock = clock->clk;
 	phase = 0;
 	integral = 0;
 	level = 1;
-	dc = AMPLITUDE;
+	dc = (int64_t)AMPLITUDE * FILTER_SCALE;
 	sample_count = 0;
 	alarm_init(&audio_alarm, "SDL audio", clock, audio_tick, NULL);
 	set_alarm_clock(&audio_alarm, clock->clk + clock_rate / 200);

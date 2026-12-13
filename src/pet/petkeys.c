@@ -55,7 +55,7 @@ keytab ktab[];
 
 extern keytab stop;
 
-#define	KEYTIMER	10000	/* each (simulated) ms */
+#define KEY_INTERVAL 20000 /* 20 ms, longer than a 60 Hz keyboard scan */
 #define HOST_KEYS 512
 #define HOST_TEXT_SLOT (HOST_KEYS - 1)
 #define HOST_TEXT_CAPACITY 128
@@ -189,7 +189,7 @@ void key_irq(scnt adr) {
 	//logout(0, "checking for key");
 
 	// do we have a character in curses?
-	if((key=esc_getch())!=ERR) {	 	/* read a char */
+	if (!terminal_key && (key=esc_getch())!=ERR) {	 	/* read a char */
 
 		logout(0, "get key %d (%c)", key, key <= 255 && isprint((unsigned char)key) ? key : '.');
 
@@ -237,8 +237,7 @@ void key_alarm_cb(struct alarm_s *alarm, CLOCK current) {
 
 	key_irq(0);
 
-	// every 100ms
-	set_alarm_clock_plus(alarm, 100000);
+	set_alarm_clock_plus(alarm, KEY_INTERVAL);
 }
 
 static alarm_t key_alarm = {

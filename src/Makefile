@@ -122,7 +122,12 @@ test-via:
 	$(CC) $(CFLAGS) -shared -fPIC -o "$$dir/libSDL2-2.0.so.0" sdl/test_audio_device.c && \
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$dir/test" sdl/test_via_audio.c via.c sdl/sound.c -ldl && \
 	LD_LIBRARY_PATH="$$dir" "$$dir/test" && \
+	XCBM_TEST_TIMING=1 LD_LIBRARY_PATH="$$dir" "$$dir/test" && \
 	XCBM_TEST_NO_AUDIO=1 LD_LIBRARY_PATH="$$dir" "$$dir/test"
+
+test-pet-keyboard:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" pet/test_keyboard_timing.c pet/petkeys.c upet/sdlkeys.c && "$$tmp"
 
 test-crtc-render:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

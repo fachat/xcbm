@@ -52,6 +52,34 @@ This is an overview on the address ranges and FPGA register set:
 - $e880-$e8df: [Video interface](VIDEO.md) or [below](#crtc-emulation) (built-in to the FPGA; 96 bytes when memory-mapped)
 - $e8e0-$e8ff: BUS: DUAL SID Board SID 2
 
+### xupet serial ports
+
+The xupet emulator can provide two optional 16550-compatible UARTs at
+$e818-$e81f (UART1) and $e828-$e82f (UART2). Both are disabled by default.
+Enable them with, for example:
+
+```sh
+./bin/xupet -H UART1,+UART2 2>serial-devices.txt
+```
+
+`-H` (or `--hardware=`) takes comma-separated, case-sensitive names. A name
+or `+` enables it; `-` disables it. Entries are applied in order and the
+option may be repeated. Unknown names and empty entries are errors.
+
+Each enabled UART creates a Linux pseudo-terminal. Its slave path (for
+example `/dev/pts/3`) is reported on standard error and in `upet.log`; open
+that path in a terminal program such as minicom. The device exists only while
+xupet is running. Configure the terminal for raw data and disable hardware
+flow control. Each port is independent.
+
+The emulation includes 5–8-bit word lengths, the divisor latch, interrupt identification and
+enables, 16-byte FIFOs, FIFO trigger and receive timeout interrupts, line and
+modem status, and internal loopback. Serial timing uses a 1.8432 MHz UART
+clock and is approximate in emulated time. A pseudo-terminal transfers bytes,
+not electrical signals: parity, framing and break errors are not generated,
+and external modem inputs are fixed (CTS, DSR and DCD asserted; RI inactive).
+Host serial settings do not change the emulated UART divisor.
+
 
 The assumed default boards used are 
 - [PETIO](http://www.6502.org/users/andre/csa/petio/index.html): provides all the PET I/O with the two PIAs and the VIA

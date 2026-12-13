@@ -21,12 +21,14 @@
 
 #include "ctrl.h"
 #include "spi.h"
+#include "serial.h"
 
 
 
 int io_init(BUS *bus) {
 
-	return piavia_init(bus);
+	if (piavia_init(bus)) return -1;
+	return upet_serial_init(bus);
 }
 
 void io_wr(scnt addr, scnt val) {
@@ -49,14 +51,14 @@ void io_wr(scnt addr, scnt val) {
 		break;
 	case 0x10:
 		if (addr & 0x08) {
-			// TODO UART
+			upet_serial_write(0, addr & 7, val);
 		} else {
 			pia_wr(&pia1, addr, val);
 		}
 		break;
 	case 0x20:
 		if (addr & 0x08) {
-			// TODO UART
+			upet_serial_write(1, addr & 7, val);
 		} else {
 			pia_wr(&pia2, addr, val);
 		}
@@ -101,14 +103,12 @@ scnt io_rd(scnt addr) {
                 break;
 	case 0x10:
 		if (addr & 0x08) {
-			// TODO: UART
-			return 0;
+			return upet_serial_read(0, addr & 7);
 		} 
 		return pia_rd(&pia1, addr);
 	case 0x20:
 		if (addr & 0x08) {
-			// TODO: UART
-			return 0;
+			return upet_serial_read(1, addr & 7);
 		} 
 		return pia_rd(&pia2, addr);
 	case 0x40:
@@ -134,6 +134,8 @@ scnt io_peek(scnt addr) {
 
 	register uchar a = (addr & 0xf0);
 	switch(a) {
+	case 0x00:
+		return (addr & 0x08) ? spi_peek(addr) : ctrl_rd(addr);
 	case 0x80:
 	case 0x90:
 	case 0xa0:
@@ -142,15 +144,11 @@ scnt io_peek(scnt addr) {
 	case 0xd0:
 		return viccy2_peek(addr);
 	case 0x10:
-                if (addr & 0x08 == 0) {
-                        // e800-e807
-                        return ctrl_rd(addr);
-                } else {
-                        // e808-e80f
-                        return spi_peek(addr);
-                }
-                break;
+		if (addr & 0x08) return upet_serial_peek(0, addr & 7);
+		return pia_rd(&pia1, addr);
 	case 0x20:
+		if (addr & 0x08) return upet_serial_peek(1, addr & 7);
+		return pia_rd(&pia2, addr);
 	case 0x40:
 		return io_rd(addr);
 	}

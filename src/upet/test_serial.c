@@ -1,0 +1,104 @@
+#define _DEFAULT_SOURCE
+#include <assert.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "log.h"
+#include "types.h"
+#include "alarm.h"
+#include "bus.h"
+#include "pia.h"
+#include "via.h"
+#include "serial.h"
+#include "upetemu.h"
+
+static unsigned int irqs;
+PIA pia1, pia2;
+VIA via;
+char *logout_x(const char *file, int line, int level, char *fmt, ...) {
+	(void)file; (void)line; (void)level; (void)fmt; return NULL;
+}
+void cpu_set_irq(scnt mask, uchar flag) { if (flag) irqs |= mask; else irqs &= ~mask; }
+int piavia_init(BUS *bus) { (void)bus; return 0; }
+void pia_wr(PIA *p, uchar reg, uchar val) { (void)p; (void)reg; (void)val; }
+uchar pia_rd(PIA *p, uchar reg) { (void)p; (void)reg; return 0x55; }
+void via_wr(VIA *p, scnt reg, uchar val) { (void)p; (void)reg; (void)val; }
+uchar via_rd(VIA *p, scnt reg) { (void)p; (void)reg; return 0x66; }
+void ctrl_wr(scnt a, scnt v) { (void)a; (void)v; }
+scnt ctrl_rd(scnt a) { (void)a; return 0x77; }
+void spi_wr(scnt a, scnt v) { (void)a; (void)v; }
+scnt spi_rd(scnt a) { (void)a; return 0x88; }
+scnt spi_peek(scnt a) { (void)a; return 0x99; }
+void viccy2_wr(scnt a, scnt v) { (void)a; (void)v; }
+scnt viccy2_rd(scnt a) { (void)a; return 0; }
+scnt viccy2_peek(scnt a) { (void)a; return 0; }
+void viccy2_set_charset(uchar c) { (void)c; }
+void io_wr(scnt, scnt);
+scnt io_rd(scnt);
+scnt io_peek(scnt);
+int io_init(BUS *);
+
+int main(int argc, char **argv) {
+	BUS bus;
+	FILE *capture;
+	int saved, fd1, fd2;
+	char line[128], path1[100], path2[100], c;
+	memset(&bus, 0, sizeof(bus));
+	alarm_context_init(&bus.actx, "test");
+	if (argc > 1 && !strcmp(argv[1], "disabled")) {
+		assert(upet_hardware_option("UART1,+UART2,-UART1,-UART2") == 0);
+		assert(upet_hardware_option("UART1,invalid") != 0);
+		assert(io_init(&bus) == 0 && bus.actx.num_alarms == 0);
+		io_wr(0xe818, 42);
+		assert(io_rd(0xe818) == 0 && io_peek(0xe828) == 0);
+		assert(io_rd(0xe810) == 0x55 && io_peek(0xe800) == 0x77);
+		return 0;
+	}
+	if (argc > 1 && !strcmp(argv[1], "one")) {
+		assert(upet_hardware_option("UART1,+UART2,-UART1") == 0);
+		assert(io_init(&bus) == 0 && bus.actx.num_alarms == 1);
+		assert(io_rd(0xe81d) == 0 && io_rd(0xe82d) == 0x60);
+		return 0;
+	}
+	assert(upet_hardware_option("UART1,+UART2,-UART1") == 0);
+	assert(upet_hardware_option("UART1,invalid") != 0);
+	assert(upet_hardware_option("UART1,,UART2") != 0);
+	assert(upet_hardware_option("+UART1") == 0);
+	capture = tmpfile();
+	assert(capture);
+	saved = dup(STDERR_FILENO);
+	assert(saved >= 0 && dup2(fileno(capture), STDERR_FILENO) >= 0);
+	assert(io_init(&bus) == 0);
+	fflush(stderr);
+	assert(dup2(saved, STDERR_FILENO) >= 0);
+	close(saved);
+	rewind(capture);
+	assert(fgets(line, sizeof(line), capture) && sscanf(line, "UART1: %99s", path1) == 1);
+	assert(fgets(line, sizeof(line), capture) && sscanf(line, "UART2: %99s", path2) == 1);
+	fclose(capture);
+	assert(strcmp(path1, path2));
+	fd1 = open(path1, O_RDWR | O_NOCTTY | O_NONBLOCK);
+	fd2 = open(path2, O_RDWR | O_NOCTTY | O_NONBLOCK);
+	assert(fd1 >= 0 && fd2 >= 0);
+	io_wr(0xe81b, 3);
+	io_wr(0xe82b, 3);
+	io_wr(0xe819, 1);
+	io_wr(0xe829, 1);
+	assert(write(fd1, "A", 1) == 1 && write(fd2, "B", 1) == 1);
+	advance_clock(&bus.actx, 100);
+	assert((irqs & 0x30) == 0x30);
+	assert(io_peek(0xe818) == 'A' && io_peek(0xe818) == 'A');
+	assert(io_rd(0xe818) == 'A' && (irqs & 0x30) == 0x20);
+	assert(io_rd(0xe828) == 'B' && !(irqs & 0x30));
+	io_wr(0xe818, 'X');
+	io_wr(0xe828, 'Y');
+	advance_clock(&bus.actx, 100);
+	assert(read(fd1, &c, 1) == 1 && c == 'X');
+	assert(read(fd2, &c, 1) == 1 && c == 'Y');
+	close(fd1);
+	close(fd2);
+	puts("xupet serial integration tests passed");
+	return 0;
+}

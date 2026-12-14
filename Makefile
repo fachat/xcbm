@@ -10,6 +10,9 @@ update:
 	(cd lib65816; git pull)
 	(cd roms; make update)
 
+status:
+	git status 
+
 clean:
 	make -C src clean
 	rm -f c64.log

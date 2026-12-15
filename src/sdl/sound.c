@@ -196,7 +196,7 @@ int sound_init(alarm_context_t *clock, unsigned int cycles_per_second)
 	level = 1;
 	dc = (int64_t)AMPLITUDE * FILTER_SCALE;
 	sample_count = 0;
-	alarm_init(&audio_alarm, "SDL audio", clock, audio_tick, NULL);
+	alarm_init(&audio_alarm, "SDL audio", clock, audio_tick, 0, NULL);
 	set_alarm_clock(&audio_alarm, clock->clk + clock_rate / 200);
 	if (atexit(sound_cleanup) != 0) {
 		logout(0, "SDL audio: could not register cleanup");

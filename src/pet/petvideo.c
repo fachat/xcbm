@@ -193,6 +193,7 @@ alarm_t set_vdrive = {
 	"Set VDRIVE",
 	NULL,
 	set_vdrive_cb,
+	0,
 	NULL,
 	CLOCK_MAX
 };
@@ -201,6 +202,7 @@ alarm_t clr_vdrive = {
 	"Clear VDRIVE",
 	NULL,
 	clr_vdrive_cb,
+	0,
 	NULL,
 	CLOCK_MAX
 };
@@ -215,12 +217,12 @@ void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 			exit(EXIT_SUCCESS);
 		graphlib_update();
 	}
-	set_alarm_clock_plus(&set_vdrive, (int)(intptr_t)set_vdrive.data);
+	set_alarm_clock_plus(&set_vdrive, set_vdrive.data);
 }
 
 void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(0);
-	set_alarm_clock_plus(&clr_vdrive, (int)(intptr_t)clr_vdrive.data);
+	set_alarm_clock_plus(&clr_vdrive, clr_vdrive.data);
 }
 
 
@@ -234,10 +236,10 @@ int video_init(BUS *bus, int cyclesperframe){
 //	crtc_wr(33,0);
 
 	// 128 cycles VDRIVE pulse
-	set_vdrive.data = (void*)(intptr_t)cyclesperframe;
+	set_vdrive.data = cyclesperframe;
 	alarm_register(&bus->actx, &set_vdrive);
 	set_alarm_clock(&set_vdrive, 0);
-	clr_vdrive.data = (void*)(intptr_t)cyclesperframe;
+	clr_vdrive.data = cyclesperframe;
 	alarm_register(&bus->actx, &clr_vdrive);
 	set_alarm_clock(&clr_vdrive, 128);
 

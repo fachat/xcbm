@@ -68,7 +68,7 @@ static void sr_edge(VIA *via, uchar level, CLOCK clock)
 
 static void sr_alarm_cb(alarm_t *alarm, CLOCK current)
 {
-	VIA *via = alarm->data;
+	VIA *via = alarm->datap;
 	CLOCK clock = alarm->clk;
 	int mode = sr_mode(via);
 	uchar level = !via->sr_cb1;
@@ -174,7 +174,7 @@ inline static void update_viatal(VIA *via_context, CLOCK rclk)
  */
 static void t1alarm_cb(alarm_t *alarm, CLOCK rclk)
 {
-	VIA *via_context = (VIA *)alarm->data;
+	VIA *via_context = (VIA *)alarm->datap;
 
 logout(0, "t1alarm_cb");
 
@@ -438,9 +438,9 @@ void via_init(VIA *via, BUS *bus, const char *name) {
 	via->last_cb1 = via->last_cb2 = 1;
 	via->sr_cb1 = via->sr_cb2 = 1;
 
-	alarm_init(&via->t1alarm, "VIA T1", &bus->actx, t1alarm_cb, via);
-	alarm_init(&via->t2alarm, "VIA T2", &bus->actx, NULL, via);
-	alarm_init(&via->sralarm, "VIA SR", &bus->actx, sr_alarm_cb, via);
+	alarm_init(&via->t1alarm, "VIA T1", &bus->actx, t1alarm_cb, 0, via);
+	alarm_init(&via->t2alarm, "VIA T2", &bus->actx, NULL, 0, via);
+	alarm_init(&via->sralarm, "VIA SR", &bus->actx, sr_alarm_cb, 0, via);
 
 	update_int(via, bus->actx.clk);
 }

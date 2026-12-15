@@ -328,7 +328,7 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;
-	alarm_init(&v2_alarm, "viccy2", actx, &viccy2_rline_cb, NULL);
+	alarm_init(&v2_alarm, "viccy2", actx, &viccy2_rline_cb, 0, NULL);
 	set_alarm_clock_diff(&v2_alarm, 1);
 }
 

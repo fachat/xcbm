@@ -138,7 +138,7 @@ void speed_init(alarm_context_t *actx, int pcyclespersec, int pmsperframe) {
 	target_speed_percent = 100;
 
 	speed->name = "CPU speed control";
-	speed->data = (void*) cyclesperframe;
+	speed->data = cyclesperframe;
 	speed->callback = speed_alarm_cb;
 	speed->clk = CLOCK_MAX;
 

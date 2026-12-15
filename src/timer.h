@@ -9,7 +9,7 @@ int time_register(void (*func)(int), const char *name);
 
 extern int tval[];
 extern int tset[];
-extern void (*tfunc[])(int);
+extern void (*tfunc[MAXTIMER])(int);
 extern int tindex;
 extern int tnumber;
 

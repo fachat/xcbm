@@ -5,7 +5,7 @@
 int tval[MAXTIMER];
 int tset[MAXTIMER];
 const char *tname[MAXTIMER];
-void (*tfunc[MAXTIMER])();
+void (*tfunc[MAXTIMER])(int);
 int tnumber;
 int tindex;
 

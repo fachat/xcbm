@@ -102,6 +102,7 @@ alarm_t set_vdrive = {
 	"Set VDRIVE",
 	NULL,
 	set_vdrive_cb,
+	0,
 	NULL,
 	CLOCK_MAX
 };
@@ -110,18 +111,19 @@ alarm_t clr_vdrive = {
 	"Clear VDRIVE",
 	NULL,
 	clr_vdrive_cb,
+	0,
 	NULL,
 	CLOCK_MAX
 };
 
 void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(1);
-	set_alarm_clock_plus(&set_vdrive, (int)set_vdrive.data);
+	set_alarm_clock_plus(&set_vdrive, (CLOCK)set_vdrive.data);
 }
 
 void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(0);
-	set_alarm_clock_plus(&clr_vdrive, (int)clr_vdrive.data);
+	set_alarm_clock_plus(&clr_vdrive, (CLOCK)clr_vdrive.data);
 }
 
 

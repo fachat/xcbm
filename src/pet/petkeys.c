@@ -324,6 +324,7 @@ static alarm_t key_alarm = {
 	"keyboard",
 	NULL,
 	key_alarm_cb,
+	0,
 	NULL,
 	CLOCK_MAX
 };

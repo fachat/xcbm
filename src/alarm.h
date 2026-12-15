@@ -23,7 +23,8 @@ typedef struct alarm_s {
 	void (*callback)(struct alarm_s *alarm, CLOCK current);
 	
 	// call data if needed (e.g. pointer relevant chip instance)
-	void *data;
+	CLOCK data;
+	void *datap;
 
 	// when the alarm should trigger. CLOCK_MAX does not trigger
 	CLOCK clk;
@@ -158,12 +159,13 @@ static inline void advance_clock(alarm_context_t *actx, int add) {
 
 static inline void alarm_init(alarm_t *alarm, const char *name, 
 	alarm_context_t *actx, void (*callback)(struct alarm_s *alarm, CLOCK current),
-	void *data) {
+	CLOCK data, void *datap) {
 
 	alarm->name = name;
 	alarm->context = actx;
 	alarm->callback = callback;
 	alarm->data = data;
+	alarm->datap = datap;
 
 	alarm_register(actx, alarm);
 

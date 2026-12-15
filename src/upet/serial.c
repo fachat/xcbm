@@ -61,7 +61,7 @@ static int serial_transmit(void *opaque, unsigned char value) {
 }
 
 static void serial_poll(alarm_t *alarm, CLOCK now) {
-	serial_port_t *port = alarm->data;
+	serial_port_t *port = alarm->datap;
 	unsigned char value;
 	ssize_t n;
 	uart16550_service(&port->uart, now);
@@ -108,7 +108,7 @@ int upet_serial_init(BUS *bus) {
 		logout(0, "UART%d pseudo-terminal: %s", i + 1, path);
 		uart16550_init(&port->uart, serial_irq, serial_transmit, port);
 		alarm_init(&port->alarm, i ? "UART2" : "UART1",
-			&bus->actx, serial_poll, port);
+			&bus->actx, serial_poll, 0, port);
 		set_alarm_clock_diff(&port->alarm, SERIAL_POLL_CYCLES);
 	}
 	return 0;

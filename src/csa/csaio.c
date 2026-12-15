@@ -32,6 +32,7 @@ static alarm_t bios_ctrl_irq = {
         "50Hz IRQ",
         NULL,
         bios_ctrl_cb,
+	0,
         NULL,
         CLOCK_MAX
 };

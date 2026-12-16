@@ -7,6 +7,10 @@
 
 void mem_set_map(byte b);
 void mem_set_bank(byte b);
+byte mem_get_bank(void);
+/* LOW32KFONLY: restrict the $e802 low 32k mapping to the 16 Fast RAM pages */
+void mem_set_low32k_fonly(int flag);
+int mem_get_low32k_fonly(void);
 void mem_set_vidblk(byte b);
 void mem_set_vctrl(byte b);
 uchar *mem_video_ram(void);

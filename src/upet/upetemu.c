@@ -62,9 +62,18 @@ static int rtc_set_img(const char *name) {
 	return rtc_set_path(name);
 }
 
+/*
+ * hardware simulation options (-H), comma separated:
+ *   UART1, UART2	enable the serial ports (prefix with '-' to disable)
+ *   LOW32KFONLY	old FPGA: the low 32k bank register $e802 only selects
+ *			one of the 16 Fast RAM pages (prefix '-' to disable).
+ *			Default is the wide mapping ($00-$0f Fast RAM, $10-$1f
+ *			Video RAM, $20-$3f CS/A bus)
+ *   RTC=yyyymmdd-hhmm	RTC start time
+ */
 int upet_hardware_option(const char *list) {
-	static int enabled[2];
-	int next[2] = { enabled[0], enabled[1] };
+	static int enabled[3];
+	int next[3] = { enabled[0], enabled[1], enabled[2] };
 	const char *p = list;
 	char rtc_start[14] = "";
 
@@ -91,6 +100,7 @@ int upet_hardware_option(const char *list) {
 		}
 		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
 		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
+		else if (len == 11 && !strncmp(p, "LOW32KFONLY", len)) index = 2;
 		else {
 			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
 			return -1;
@@ -102,8 +112,10 @@ int upet_hardware_option(const char *list) {
 
 	enabled[0] = next[0];
 	enabled[1] = next[1];
+	enabled[2] = next[2];
 	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
+	mem_set_low32k_fonly(enabled[2]);
 	return 0;
 }
 
@@ -111,7 +123,7 @@ int upet_hardware_option(const char *list) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
-	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2 enable/disable, RTC=yyyymmdd-hhmm" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 

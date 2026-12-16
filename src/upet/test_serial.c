@@ -36,6 +36,8 @@ void viccy2_wr(scnt a, scnt v) { (void)a; (void)v; }
 scnt viccy2_rd(scnt a) { (void)a; return 0; }
 scnt viccy2_peek(scnt a) { (void)a; return 0; }
 void viccy2_set_charset(uchar c) { (void)c; }
+static int low32k_fonly = -1;
+void mem_set_low32k_fonly(int flag) { low32k_fonly = flag; }
 void io_wr(scnt, scnt);
 scnt io_rd(scnt);
 scnt io_peek(scnt);
@@ -77,6 +79,16 @@ int main(int argc, char **argv) {
 	assert(upet_hardware_option("UART1,invalid") != 0);
 	assert(upet_hardware_option("UART1,,UART2") != 0);
 	assert(upet_hardware_option("+UART1") == 0);
+	assert(low32k_fonly == 0);
+	assert(upet_hardware_option("LOW32KFONLY") == 0);
+	assert(low32k_fonly == 1);
+	assert(upet_hardware_option("UART1,-LOW32KFONLY") == 0);
+	assert(low32k_fonly == 0);
+	assert(upet_hardware_option("+LOW32KFONLY,UART2") == 0);
+	assert(low32k_fonly == 1);
+	assert(upet_hardware_option("LOW32KFONLYX") != 0);
+	assert(low32k_fonly == 1);
+	assert(upet_hardware_option("-LOW32KFONLY") == 0);
 	capture = tmpfile();
 	assert(capture);
 	saved = dup(STDERR_FILENO);

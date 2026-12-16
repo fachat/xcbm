@@ -148,11 +148,19 @@ Currently only these banks are supported:
 
 ### $e802 (59394) Low32k Bank Control
 
-- Bit 0-3: number of 32k bank in 512k Fast RAM (banks 0-7), for the lowest 32k of system
-- Bit 4-7: unused, must be 0
+- Bit 0-7: number of the 32k page mapped into the lowest 32k of bank 0:
+  - $00-$0f: one of the 16 32k pages of the 512k Fast RAM ($000000-$07ffff)
+  - $10-$1f: one of the 16 32k pages of the 512k Video RAM ($080000-$0fffff)
+  - $20-$3f: the CS/A bus memory (via /MEMSEL)
+  - $40-$ff: nothing mapped
 
 This allows re-mapping the lower 32k of bank 0, i.e. including stack and zeropage/direct page
-areas between multiple locations in fast RAM.
+areas between multiple locations in fast or video RAM, or bus memory.
+The register can be read back.
+
+Older FPGA versions only use bits 0-3 and only map Fast RAM; bits 4-7 are ignored and read
+back as 0. The emulator simulates this with the hardware option `-H LOW32KFONLY`.
+The emulator has no CS/A bus memory: with $20 and above the low 32k read as an empty bus.
 
 ### $e803 (59395) Speed Control
 

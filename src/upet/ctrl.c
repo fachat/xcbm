@@ -34,8 +34,9 @@ void ctrl_wr(scnt adr, scnt val) {
 		mem_set_map(r1_memmap);
 		break;
 	case 2:
-		r2_bank = val & 0x0f;
-		mem_set_bank(r2_bank);
+		// low 32k bank: 8 bit, unless LOW32KFONLY restricts it to 4 bit
+		mem_set_bank(val);
+		r2_bank = mem_get_bank();
 		break;
 	case 3:
 		r3_speed = val & 0x03;

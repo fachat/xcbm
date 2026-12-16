@@ -24,12 +24,25 @@ static uchar fram[0x80000];	// 512k Fast RAM
 static uchar vram[0x80000];	// 512k Video RAM
 
 static int swap;		// if set, swap FRAM and VRAM
-static int bank;		// where in fram is the low 32k mapped from?
+static int bank;		// $e802: which 32k page is mapped into the low 32k of bank 0
+static int low32k_fonly;	// if set, only the 16 Fast RAM pages can be mapped (old FPGA)
 static int vidblk;		// location of the video window in vram
 static int wprot;		// write protect bits from $e801
 static int vctrl = 0x40;	// video control
 
 static meminfo_t pet_info[UPETPAGES];
+
+// per-CPU-page copies of pet_info for write protected pages in bank 0.
+// Write protection is a property of the CPU address ($9xxx-$fxxx), not of the
+// physical RAM page, so the same physical page stays writable when it is
+// reached through a different CPU address (e.g. via the low 32k mapping).
+static meminfo_t wp_info[16];
+
+// the low 32k mapped to the CS/A bus (or an unused page selection) - there is
+// no bus memory in the emulator, so it behaves like an empty bus
+static meminfo_t nomem_info = {
+	-1, NULL, NULL, NULL, NULL, NULL, NULL
+};
 
 static unsigned int video_window_address(scnt addr) {
 	unsigned int offset = addr & 0xfff;
@@ -80,6 +93,32 @@ static bank_t rambank = {
 	UPETPAGESMASK
 };
 
+/*
+ * which physical page (index into pet_info) is mapped into CPU page i (0-7)
+ * of bank 0, as selected by the low 32k bank register $e802.
+ *
+ * $00-$0f: one of the 16 32k pages of the 512k Fast RAM
+ * $10-$1f: one of the 16 32k pages of the 512k Video RAM
+ * $20-$3f: the CS/A bus (1M, selected via memsel) - not emulated, empty
+ * $40-$ff: nothing
+ *
+ * With the LOW32KFONLY hardware option (old FPGA), only the lower four bits
+ * are used, and only Fast RAM can be mapped.
+ *
+ * returns -1 for an unmapped page
+ */
+static int low32k_page(int i) {
+	int lb = low32k_fonly ? (bank & 0x0f) : bank;
+
+	if (lb < 0x10) {
+		return lb * 8 + i;
+	}
+	if (lb < 0x20) {
+		return 128 + (lb & 0x0f) * 8 + i;
+	}
+	return -1;
+}
+
 /* 
  * initialize the CPU memory map, depending on the configuration chosen
  */
@@ -102,16 +141,15 @@ void setmap(void) {
 			if (swap) {
 				k = i + 128;
 			} else {
+				k = i;
 				if (i < 8) {
-					k = (bank * 8) + i;
-				} else {
-					k = i;
+					k = low32k_page(i);
 				}
 			}
 		} else {
 			if (swap) {
 				if ((i-128) < 8) {
-					k = (bank * 8) + i - 128;
+					k = ((bank & 0x0f) * 8) + i - 128;
 				} else {
 					k = i - 128;
 				}
@@ -122,18 +160,17 @@ void setmap(void) {
 
 		//logout(0, "map page %02x to ram bank at %02x", i, k);
 
-		cpumap[i].inf = &pet_info[k];
+		cpumap[i].inf = (k < 0) ? &nomem_info : &pet_info[k];
 
-		// write protect mapping
-		// TODO: check if when swapped FRAM or VRAM is write-protected...
+		// write protect mapping (CPU address based, bank 0 only)
 		if (((i == 9) && (wprot & 0x10))
 			|| ((i == 10) && (wprot & 0x20))
 			|| ((i == 11) && (wprot & 0x40))
 			|| ((i >= 12) && (i <= 15) && (wprot & 0x80))
 			) {
-			cpumap[i].inf->mt_wr = NULL;
-		} else {
-			cpumap[i].inf->mt_wr = cpumap[i].inf->mt_rd;
+			wp_info[i] = *cpumap[i].inf;
+			wp_info[i].mt_wr = NULL;
+			cpumap[i].inf = &wp_info[i];
 		}
 		
 		// video window
@@ -163,8 +200,24 @@ void mem_set_vctrl(byte b) {
 }
 
 void mem_set_bank(byte newbank) {
-	bank = newbank & 0x0f;
+	bank = low32k_fonly ? (newbank & 0x0f) : newbank;
 	setmap();
+}
+
+byte mem_get_bank(void) {
+	return bank;
+}
+
+void mem_set_low32k_fonly(int flag) {
+	low32k_fonly = flag ? 1 : 0;
+	if (low32k_fonly) {
+		bank &= 0x0f;
+	}
+	setmap();
+}
+
+int mem_get_low32k_fonly(void) {
+	return low32k_fonly;
 }
 
 void mem_set_map(byte newmap) {

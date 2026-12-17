@@ -190,22 +190,44 @@ void cpu_res() {
 	CPU_reset();
 }
 
+/*
+ * "force bank 0": when set (e.g. Micro-PET $e801 bit 0) and the CPU is in
+ * emulation mode, the bank byte of all addresses is ignored, i.e. all
+ * accesses go to the lowest 64k. In native mode the full address is used.
+ */
+static int force_bank0;
+
+void cpu_set_force_bank0(int flag) {
+	force_bank0 = flag ? 1 : 0;
+}
+
+int cpu_get_force_bank0(void) {
+	return force_bank0;
+}
+
+static inline word32 map_address(word32 address) {
+	if (force_bank0 && E) {
+		address &= 0xffff;
+	}
+	return address & cpu.mask;
+}
+
 byte MEM_readMem(word32 address, word32 timestamp, word32 emulFlags) {
-	byte v = getbyt(address & cpu.mask);
-	//logout(0, "readMem (%06x, masked=%06x) -> %02x", address, address & cpu.mask, v);
+	byte v = getbyt(map_address(address));
+	//logout(0, "readMem (%06x, masked=%06x) -> %02x", address, map_address(address), v);
 	return v;
 }
 
 byte MEM_peekMem(word32 address, word32 timestamp, word32 emulFlags) {
-	byte v = peekbyt(address & cpu.mask);
+	byte v = peekbyt(map_address(address));
 	//logout(0, "peekMem (%05x) -> %02x", address, v);
 	return v;
 }
 
 void MEM_writeMem(word32 address, byte b, word32 timestamp) {
 	//if ((address & 0xfff) == 0) 
-	//	logout(0, "writeMem (%06x, masked=%06x) -> %02x", address, address & cpu.mask, b);
-	setbyt(address & cpu.mask, b);
+	//	logout(0, "writeMem (%06x, masked=%06x) -> %02x", address, map_address(address), b);
+	setbyt(map_address(address), b);
 }
 
 void EMUL_handleWDM(byte opcode, word32 timestamp) {

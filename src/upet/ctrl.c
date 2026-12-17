@@ -32,6 +32,8 @@ void ctrl_wr(scnt adr, scnt val) {
 	case 1:
 		r1_memmap = val & 0xfb;
 		mem_set_map(r1_memmap);
+		// bit 0: lock the CPU into bank 0 in emulation mode
+		cpu_set_force_bank0(val & 0x01);
 		break;
 	case 2:
 		// low 32k bank: 8 bit, unless LOW32KFONLY restricts it to 4 bit

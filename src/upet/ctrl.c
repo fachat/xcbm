@@ -41,8 +41,10 @@ void ctrl_wr(scnt adr, scnt val) {
 		r2_bank = mem_get_bank();
 		break;
 	case 3:
-		r3_speed = val & 0x03;
-		cpu_set_speed_mode(r3_speed);
+		// bits 0-1: speed, bit 7: hide bogus cycles in slow modes
+		r3_speed = val & 0x83;
+		cpu_set_speed_mode(r3_speed & 0x03);
+		cpu_set_hide_bogus(r3_speed & 0x80);
 		break;
 	case 5:
 		r4_vidblk = val & 0x07;

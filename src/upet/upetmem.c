@@ -199,6 +199,35 @@ void mem_set_vctrl(byte b) {
 	setmap();
 }
 
+/*
+ * Is an access to the given (CPU, mapped) address a CS/A bus access?
+ * These run in sync with the 1 MHz bus clock (see Top.vhd, is_bus):
+ * - CPU banks $10-$1f (bus memory, /MEMSEL)
+ * - the low 32k of bank 0 when mapped to the bus ($e802 = $20-$3f)
+ * - the I/O area $e8xx (/IOSEL, e.g. PIAs and VIAs), except for the
+ *   registers inside the FPGA: control registers $e800-$e80f, DAC
+ *   $e830-$e83f, and the video controller $e880-$e88f
+ */
+int mem_is_bus(unsigned int addr) {
+	unsigned int bnk = (addr >> 16) & 0xff;
+	unsigned int a = addr & 0xffff;
+
+	if (bnk >= 0x10 && bnk < 0x20) {
+		return 1;
+	}
+	if (bnk != 0) {
+		return 0;
+	}
+	if (a < 0x8000) {
+		return (!low32k_fonly) && bank >= 0x20 && bank < 0x40;
+	}
+	if ((a & 0xff00) == 0xe800) {
+		unsigned int r = a & 0xf0;
+		return !(r == 0x00 || r == 0x30 || r == 0x80);
+	}
+	return 0;
+}
+
 void mem_set_bank(byte newbank) {
 	bank = low32k_fonly ? (newbank & 0x0f) : newbank;
 	setmap();

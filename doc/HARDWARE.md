@@ -168,9 +168,17 @@ The emulator has no CS/A bus memory: with $20 and above the low 32k read as an e
   - 00 = 1 MHz
   - 01 = 2 MHz
   - 10 = 4 MHz
-  - 11 = 12.5 MHz with wait states for video access to VRAM
+  - 11 = 13.5 MHz with wait states for video access to VRAM
 - Bit 2-6: unused, must be 0
 - Bit 7: when set, do hide bogus CPU cycles (VPA=VDA=0) inside phi1 if not on full speed
+
+The CPU always runs on the 13.5 MHz memory clock (54 MHz / 4). At 1, 2 and 4 MHz, the high
+phase of phi2 is stretched until the next 1, 2 or 4 MHz slot. Bogus cycles (VDA=VPA=0) wait for
+a slot as well, unless bit 7 is set: then they run at full speed in the time the CPU would wait
+anyway, so that real memory accesses can follow each other in consecutive slots. Accesses to the
+CS/A bus (including the PET I/O chips) are always synchronized to the 1 MHz bus clock.
+The emulator (xupet) implements this timing; it does not emulate the wait states for video RAM
+accesses at full speed.
 
 ### $e804 (59396) Bus window
 

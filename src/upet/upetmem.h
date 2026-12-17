@@ -7,6 +7,8 @@
 
 void mem_set_map(byte b);
 void mem_set_bank(byte b);
+/* is an access to this CPU address a CS/A bus (1 MHz) access? */
+int mem_is_bus(unsigned int addr);
 byte mem_get_bank(void);
 /* LOW32KFONLY: restrict the $e802 low 32k mapping to the 16 Fast RAM pages */
 void mem_set_low32k_fonly(int flag);

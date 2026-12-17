@@ -125,13 +125,175 @@ void struct2cpu(CPU *cpu){
 
 struct CPUEvent timer_ev;
 
-/* Units of 1/100 of a 1 MHz peripheral clock per CPU cycle. */
+/*
+ * Cycle model (optional, see cpu_set_cycle_model()):
+ *
+ * The real machine runs the CPU on a 13.5 MHz memory clock, derived from a
+ * 54 MHz clock (qclk). Each CPU cycle takes at least one memory clock
+ * (4 qclk). At 1, 2 and 4 MHz, the phi2 high phase is stretched until the
+ * next trigger slot of that speed (positions within each microsecond, in
+ * qclk, see ClockVGA13M.vhd). Bogus cycles (VDA=VPA=0) either wait for a
+ * slot as well, or - when "hide bogus" is set ($e803 bit 7) - run right
+ * away in the time the CPU would otherwise wait. Accesses to the CS/A bus
+ * (including the PET I/O chips) always run in sync with the 1 MHz bus clock.
+ *
+ * Each memory access is a valid cycle: the time advances to the end of that
+ * cycle before the access is done, and the 1 MHz peripheral clock (alarms)
+ * follows. The other cycles of an instruction are bogus cycles; they are
+ * placed just before the last valid cycle where possible (see below), the
+ * rest at the end of the instruction (timer_handler()).
+ */
+#define	QCLK_PER_US	54
+#define	QCLK_PER_CYCLE	4
+
+static int (*cycle_is_bus)(unsigned int address);	/* NULL: old model (fixed scaling) */
+
+static void cycle_access(unsigned int address, int sync);
+
+/* bogus cycle placement, see cycle_access() */
+static unsigned long cyc_done;			/* cycles timed in the current dispatch */
+static unsigned long insn_start;		/* cpu_cycle_count at the opcode fetch */
+static int insn_acc;				/* valid cycles of the current instruction */
+static int insn_key = -1;			/* opcode and mode, -1 if none */
+static unsigned char valid_cycles[8 * 256];	/* learned valid cycles per opcode/mode */
+
+static inline void log_access(word32 address, int sync) {
+	if (cycle_is_bus) {
+		cycle_access(address, sync);
+	}
+}
+
+/* Units of 1/100 of a 1 MHz peripheral clock per CPU cycle (old model). */
 static unsigned int peripheral_step = 100;
 static unsigned int peripheral_fraction;
 
+/* cycle model state */
+static unsigned int speed_mode = 3;		/* $e803 bits 0-1: 0=1, 1=2, 2=4 MHz, 3=full */
+static int hide_bogus;				/* $e803 bit 7 */
+static unsigned long long qclk_now;		/* end of the last CPU cycle, in qclk */
+static unsigned long long us_done;		/* microseconds passed on to the alarms */
+
+/* end of a slow cycle (trigger slot + one memory clock), qclk within each us */
+static const unsigned char slots_1m[] = { 52 };
+static const unsigned char slots_2m[] = { 26, 52 };
+static const unsigned char slots_4m[] = { 12, 26, 38, 52 };
+
 void cpu_set_speed_mode(unsigned int mode) {
 	static const unsigned int steps[] = {100, 50, 25, 8};
-	peripheral_step = steps[mode & 3];
+	speed_mode = mode & 3;
+	peripheral_step = steps[speed_mode];
+}
+
+void cpu_set_hide_bogus(int flag) {
+	hide_bogus = flag ? 1 : 0;
+}
+
+void cpu_set_cycle_model(int (*is_bus)(unsigned int address)) {
+	cycle_is_bus = is_bus;
+	cyc_done = 0;
+	insn_key = -1;
+}
+
+/* first slot end at or after t */
+static unsigned long long next_slot(unsigned long long t) {
+	const unsigned char *slots;
+	int n, i;
+	unsigned long long base = t - (t % QCLK_PER_US);
+
+	switch (speed_mode) {
+	case 0: slots = slots_1m; n = sizeof(slots_1m); break;
+	case 1: slots = slots_2m; n = sizeof(slots_2m); break;
+	default: slots = slots_4m; n = sizeof(slots_4m); break;
+	}
+	for (;;) {
+		for (i = 0; i < n; i++) {
+			if (base + slots[i] >= t) {
+				return base + slots[i];
+			}
+		}
+		base += QCLK_PER_US;
+	}
+}
+
+/*
+ * end time of a CPU cycle that starts at t (end of the previous cycle)
+ *   valid: 1 = VDA or VPA set, 0 = bogus cycle
+ *   bus:   1 = access to the CS/A bus (1 MHz)
+ */
+unsigned long long cpu_cycle_end(unsigned long long t, int valid, int bus) {
+	if (bus) {
+		/* The bus access needs the setup phase of the 1 MHz bus cycle
+		   (first 16 qclk of each us), and ends with the bus phi2. */
+		unsigned long long base = t - (t % QCLK_PER_US);
+		if ((t % QCLK_PER_US) < 16) {
+			return base + QCLK_PER_US;
+		}
+		return base + 2 * QCLK_PER_US;
+	}
+	if (speed_mode == 3 || (!valid && hide_bogus)) {
+		return t + QCLK_PER_CYCLE;
+	}
+	return next_slot(t + QCLK_PER_CYCLE);
+}
+
+unsigned long long cpu_get_qclk(void) {
+	return qclk_now;
+}
+
+/* pass the full microseconds since the last call on to the alarms (1 MHz) */
+static void advance_us(void) {
+	unsigned long long us = qclk_now / QCLK_PER_US;
+	if (us > us_done) {
+		next(us - us_done);
+		us_done = us;
+	}
+}
+
+/*
+ * Placement of the bogus cycles within an instruction
+ *
+ * The 65816 has its internal (bogus) cycles in the middle of an instruction,
+ * as a first approximation just before the last valid cycle (e.g. INC dp:
+ * opcode, operand, read, internal, write). The emulation does not know in
+ * advance which access is the last one, so the number of valid cycles is
+ * learned per opcode and CPU mode (E, M, X) on its first execution. On later
+ * executions, the outstanding bogus cycles are run just before the access
+ * that has the learned number. Cycles not run that way (e.g. on the first
+ * execution, or when the instruction has its internal cycle after the last
+ * access, like implied operations or taken branches) run at the end.
+ */
+
+static void run_bogus(long n) {
+	while (n-- > 0) {
+		qclk_now = cpu_cycle_end(qclk_now, 0, 0);
+		cyc_done++;
+	}
+}
+
+/*
+ * a valid CPU cycle (memory or I/O access). The time is advanced to the end
+ * of the cycle before the access is done, so that devices like the VIA timers
+ * see the access at the right time (I/O accesses end with the bus phi2).
+ */
+static void cycle_access(unsigned int address, int sync) {
+	if (sync) {
+		// opcode fetch: cycles not timed yet belong to an interrupt sequence
+		// before this instruction - run its bogus cycles first
+		run_bogus((long)cpu_cycle_count - (long)cyc_done);
+		insn_start = cpu_cycle_count;
+		insn_acc = 1;
+		insn_key = ((E ? 4 : 0) | ((P & 0x20) ? 2 : 0) | ((P & 0x10) ? 1 : 0)) * 256
+				+ (peekbyt(address) & 0xff);
+	} else if (insn_key >= 0) {
+		insn_acc++;
+		if (insn_acc == valid_cycles[insn_key]) {
+			// last valid cycle of the instruction: bogus cycles come first
+			run_bogus((long)cpu_cycle_count - (long)cyc_done - 1);
+		}
+	}
+	qclk_now = cpu_cycle_end(qclk_now, 1, cycle_is_bus(address));
+	cyc_done++;
+	advance_us();
 }
 
 void timer_handler( word32 timestamp ) {
@@ -156,9 +318,20 @@ void timer_handler( word32 timestamp ) {
 
 	// handle alarms. This is needed to handle the alarms that create timer
 	// interrupts
-	peripheral_fraction += cpu_cycle_count * peripheral_step;
-	next(peripheral_fraction / 100);
-	peripheral_fraction %= 100;
+	if (cycle_is_bus) {
+		// remaining cycles of the instruction are bogus cycles (VDA=VPA=0)
+		run_bogus((long)cpu_cycle_count - (long)cyc_done);
+		if (insn_key >= 0 && insn_acc < 256) {
+			valid_cycles[insn_key] = insn_acc;
+		}
+		insn_key = -1;
+		cyc_done = 0;
+		advance_us();
+	} else {
+		peripheral_fraction += cpu_cycle_count * peripheral_step;
+		next(peripheral_fraction / 100);
+		peripheral_fraction %= 100;
+	}
 
 	/* A zero-delay event is dispatched once at the next instruction boundary. */
 	CPUEvent_schedule(&timer_ev, 0, timer_handler);
@@ -173,6 +346,8 @@ int cpu_run(void){
 	CPUEvent_initialize();
 
 	peripheral_fraction = 0;
+	cyc_done = 0;
+	insn_key = -1;
 	CPUEvent_schedule(&timer_ev, 0, timer_handler);
 
 	CPU_reset();
@@ -213,6 +388,7 @@ static inline word32 map_address(word32 address) {
 }
 
 byte MEM_readMem(word32 address, word32 timestamp, word32 emulFlags) {
+	log_access(map_address(address), emulFlags & EMUL_PIN_SYNC);
 	byte v = getbyt(map_address(address));
 	//logout(0, "readMem (%06x, masked=%06x) -> %02x", address, map_address(address), v);
 	return v;
@@ -227,6 +403,7 @@ byte MEM_peekMem(word32 address, word32 timestamp, word32 emulFlags) {
 void MEM_writeMem(word32 address, byte b, word32 timestamp) {
 	//if ((address & 0xfff) == 0) 
 	//	logout(0, "writeMem (%06x, masked=%06x) -> %02x", address, map_address(address), b);
+	log_access(map_address(address), 0);
 	setbyt(map_address(address), b);
 }
 

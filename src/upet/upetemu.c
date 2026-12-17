@@ -172,6 +172,8 @@ int main(int argc, char *argv[])
 	cur_init();
 
 	CPU *cpu = cpu_init("main", 1000000, 16, 0, UPETPAGESMASK);
+	// 13.5 MHz memory clock with stretched cycles, bogus cycles and 1 MHz bus sync
+	cpu_set_cycle_model(mem_is_bus);
 
 	video_init(cpu->bus, 1000000/60);
 

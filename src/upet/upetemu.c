@@ -175,7 +175,7 @@ int main(int argc, char *argv[])
 	// 13.5 MHz memory clock with stretched cycles, bogus cycles and 1 MHz bus sync
 	cpu_set_cycle_model(mem_is_bus);
 
-	video_init(cpu->bus, 1000000/60);
+	video_init(cpu->bus, 1000000/50);
 
 	int have_display = graphlib_init() == 0;
 	if (!have_display) {

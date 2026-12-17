@@ -271,9 +271,14 @@ static void render_line(unsigned int y) {
 	}
 }
 
+/* frame rate of the current video mode: 50 Hz (720x576), or 60 Hz (720x480, r8 bit 6) */
+unsigned int viccy2_frame_rate(void) {
+	return (regs[8] & 0x40) ? 60 : 50;
+}
+
 static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 	unsigned int lines = (regs[8] & 0x40) ? 480 : 576;
-	unsigned int rate = (regs[8] & 0x40) ? 60 : 50;
+	unsigned int rate = viccy2_frame_rate();
 	(void)current;
 	current_line = rline;
 	if (rline == raster_match) {

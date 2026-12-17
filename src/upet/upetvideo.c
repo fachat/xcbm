@@ -116,14 +116,25 @@ alarm_t clr_vdrive = {
 	CLOCK_MAX
 };
 
+/*
+ * The PET VSYNC (VDRIVE, to PIA1 CB1) comes from the video controller,
+ * so its period follows the video mode: 50 Hz (720x576) or 60 Hz (720x480).
+ * The alarms run on the 1 MHz peripheral clock.
+ */
+static CLOCK frame_cycles(void) {
+	// 720x576p50: 864 x 625 dots at 27 MHz = 20000 us
+	// 720x480p60: 858 x 525 dots at 27 MHz = 16683 us
+	return (viccy2_frame_rate() == 60) ? 16683 : 20000;
+}
+
 void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(1);
-	set_alarm_clock_plus(&set_vdrive, (CLOCK)set_vdrive.data);
+	set_alarm_clock_plus(&set_vdrive, frame_cycles());
 }
 
 void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
 	io_set_vdrive(0);
-	set_alarm_clock_plus(&clr_vdrive, (CLOCK)clr_vdrive.data);
+	set_alarm_clock_plus(&clr_vdrive, frame_cycles());
 }
 
 

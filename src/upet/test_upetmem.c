@@ -58,6 +58,25 @@ int main(void) {
 	mem_set_vctrl(0x68);
 	setbyt(0x9000, 0x45);
 	assert(getbyt(0x9000) == 0x23 && vram[0xa000] == 0x45);
+	/* without colour RAM, the window maps in 2k blocks from the video
+	   block, also for odd blocks, and wraps around (MapperPET.vhd) */
+	mem_set_vctrl(0x48);
+	mem_set_vidblk(3);
+	setbyt(0x8000, 0x61);
+	setbyt(0x8800, 0x62);
+	assert(vram[0x9800] == 0x61 && vram[0xa000] == 0x62);
+	assert(getbyt(0x8000) == 0x61 && getbyt(0x8800) == 0x62);
+	mem_set_vidblk(7);
+	setbyt(0x8000, 0x63);
+	setbyt(0x8800, 0x64);
+	assert(vram[0xb800] == 0x63 && vram[0x8000] == 0x64);
+	/* 8k window: $9xxx writes go to blocks +2 and +3 */
+	mem_set_vctrl(0x68);
+	mem_set_vidblk(6);
+	setbyt(0x9000, 0x65);
+	setbyt(0x9800, 0x66);
+	assert(vram[0x8000] == 0x65 && vram[0x8800] == 0x66);
+	mem_set_vidblk(2);
 
 	/* low 32k mapping via $e802 (CPU address $1xxxx+ is the physical
 	   Fast RAM address, $08xxxx+ the physical Video RAM address) */
@@ -101,6 +120,25 @@ int main(void) {
 	setbyt(0xef00, 0x66);
 	assert(getbyt(0x6f00) == 0x66);
 	mem_set_bank(0x00);
+	/* -H CPLD: video control at $e800, no colour RAM, always a 4k window
+	   in one of four 4k blocks ($e805 bits 1-2), bit 0 swaps the halves */
+	mem_set_cpld(1);
+	mem_set_vidblk(3);
+	mem_set_vctrl(0x00);		/* bit 2 = 0: video window */
+	setbyt(0x8000, 0x71);
+	setbyt(0x8800, 0x72);
+	setbyt(0x8c00, 0x73);		/* no window size limit */
+	assert(vram[0x9800] == 0x71 && vram[0x9000] == 0x72 && vram[0x9400] == 0x73);
+	assert(getbyt(0x8000) == 0x71 && getbyt(0x8800) == 0x72);
+	mem_set_vctrl(0x60);		/* the FPGA's window size bits do nothing */
+	setbyt(0x9000, 0x74);
+	assert(getbyt(0x9000) == 0x74 && vram[0xa000] != 0x74);
+	mem_set_vctrl(0x04);		/* bit 2 = 1: Fast RAM at $8000 */
+	setbyt(0x8000, 0x75);
+	assert(vram[0x9800] == 0x71 && getbyt(0x8000) == 0x75);
+	mem_set_cpld(0);
+	mem_set_vidblk(2);
+
 	puts("upet memory tests passed");
 	return 0;
 }

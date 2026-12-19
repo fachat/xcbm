@@ -28,7 +28,9 @@ static int bank;		// $e802: which 32k page is mapped into the low 32k of bank 0
 static int low32k_fonly;	// if set, only the 16 Fast RAM pages can be mapped (old FPGA)
 static int vidblk;		// location of the video window in vram
 static int wprot;		// write protect bits from $e801
-static int vctrl = 0x40;	// video control
+static int vctrl = 0x40;	// video control (as $e807 of the FPGA)
+static int cpld;		// if set, emulate the CPLD Micro-PET (-H CPLD)
+static int cpld_vctrl;		// CPLD video control $e800 as written
 
 static meminfo_t pet_info[UPETPAGES];
 
@@ -44,11 +46,27 @@ static meminfo_t nomem_info = {
 	-1, NULL, NULL, NULL, NULL, NULL, NULL
 };
 
+/*
+ * VRAM address of the $8xxx video window, as in MapperPET.vhd: the window
+ * is mapped in 2k blocks starting at the video block from $e805 (wrapping
+ * around within $8000-$bfff).
+ * With colour RAM ($e807 bit 3 = 0), $8800-$8fff is the colour RAM at $c000
+ * + block * 2k; without it, $8800-$8fff is the next character block.
+ */
+static unsigned int video_block_address(unsigned int block, scnt addr) {
+	return 0x8000 + ((block & 7) << 11) + (addr & 0x7ff);
+}
+
 static unsigned int video_window_address(scnt addr) {
 	unsigned int offset = addr & 0xfff;
+	if (cpld) {
+		// CPLD: one of four 4k blocks ($e805 bits 1-2), bit 0 swaps the 2k halves
+		return 0x8000 + ((vidblk & 6) << 11) +
+			(offset ^ ((vidblk & 1) ? 0x800 : 0));
+	}
 	if (vctrl & 0x08)
-		return 0x8000 + ((vidblk & 6) << 11) + offset;
-	return 0x8000 + (vidblk << 11) + (offset & 0x7ff) +
+		return video_block_address(vidblk + (offset >> 11), addr);
+	return video_block_address(vidblk, addr) +
 		((offset & 0x800) ? 0x4000 : 0);
 }
 
@@ -72,7 +90,8 @@ static meminfo_t video_window = {
 
 static void video_window_page9_write(meminfo_t *inf, scnt addr, scnt value) {
 	(void)inf;
-	vram[(0x9000 + ((vidblk & 6) << 11) + (addr & 0xfff)) & 0xffff] = value;
+	// $9000-$97ff: video block + 2, $9800-$9fff: video block + 3
+	vram[video_block_address(vidblk + 2 + ((addr >> 11) & 1), addr)] = value;
 }
 
 static meminfo_t video_window_page9 = {
@@ -194,9 +213,21 @@ void setmap(void) {
 	}
 }
 
+/*
+ * video control: $e807 on the FPGA, $e800 on the CPLD. The CPLD only shares
+ * bit 2 (0 = $8xxx shows the video window) with the FPGA register; it has no
+ * colour RAM, and the window is always 4k, so it is mapped to the FPGA's
+ * "no colour RAM, 4k window" setting.
+ */
 void mem_set_vctrl(byte b) {
-	vctrl = b;
+	cpld_vctrl = b;
+	vctrl = cpld ? ((b & 0x04) | 0x48) : b;
 	setmap();
+}
+
+void mem_set_cpld(int flag) {
+	cpld = flag;
+	mem_set_vctrl(cpld ? 0 : 0x40);
 }
 
 /*

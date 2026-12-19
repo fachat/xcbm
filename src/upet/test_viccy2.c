@@ -399,6 +399,32 @@ static void test_defaults(void) {
 	assert(abs(first_y - (GRAPHLIB_HEIGHT - 1 - last_y)) <= 1);
 }
 
+/* -H CPLD: only R9 and R12, no colour, 640x480 60 Hz */
+static void test_cpld(void) {
+	alarm_context_t ctx;
+	viccy2_set_cpld(1);
+	setup(&ctx);
+	assert(viccy2_is_cpld() && viccy2_frame_rate() == 60);
+	put(12, 0x04);			/* character memory at $8400 */
+	put(9, 7);
+	put(1, 20);			/* not emulated: ignored */
+	assert(get(1) == 0xff && get(12) == 0xff);	/* write only */
+	memory[0x8400] = 1;		/* character 1 in the top left corner */
+	memory[0x0010] = 0x80;		/* its first pixel row: leftmost pixel */
+	tick(&ctx);
+	/* origin x = 40, display line 40 (+8 in the framebuffer); 40 columns: 2x wide */
+	assert(pixels[48 * GRAPHLIB_WIDTH + 40] == 0xff);
+	assert(pixels[48 * GRAPHLIB_WIDTH + 41] == 0xff);
+	assert(pixels[48 * GRAPHLIB_WIDTH + 42] == 0x00);
+	/* $e800 bit 7: video off */
+	viccy2_set_control(0x80);
+	memset(pixels, 0, GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT * sizeof(*pixels));
+	tick(&ctx);
+	assert(pixels[48 * GRAPHLIB_WIDTH + 40] == 0x00);
+	viccy2_set_control(0);
+	viccy2_set_cpld(0);
+}
+
 int main(void) {
 #ifdef VICCY2_USE_SDL
 	if (graphlib_init() != 0) return 1;
@@ -414,6 +440,7 @@ int main(void) {
 	test_split_match_latched();
 	test_text_callback();
 	test_defaults();
+	test_cpld();
 #ifdef VICCY2_USE_SDL
 	graphlib_cleanup();
 #endif

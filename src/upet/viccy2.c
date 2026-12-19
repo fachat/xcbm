@@ -31,7 +31,60 @@ static const uchar default_palette[16] = {
 	0x80, 0xe9, 0x82, 0xeb, 0x90, 0xfc, 0xb6, 0xff
 };
 
-void viccy2_set_control(uchar value) { control = value; }
+/*
+ * CPLD Micro-PET (-H CPLD): no Viccy. The CPLD only emulates CRTC R9 (pixel
+ * rows per character - 1) and R12 (start address), at 640x480 60 Hz, without
+ * colour. The video control register is at $e800:
+ *   b0: 1 = hires, b1: 1 = 80 columns, b3: 1 = single pixel rows,
+ *   b4: 0 = interlace (blank every second raster line), 1 = duplicate lines,
+ *   b7: 1 = video disabled
+ * R12 in character mode: b2-5 = A10-A13 of the character memory start (from
+ * $8000 in the video bank), b6-7 = A13-A14 of the character generator.
+ * In hires mode: b2-7 = A10-A15 of the hires data.
+ * This is mapped onto the Viccy registers used by render_line().
+ */
+static int cpld;
+static uchar cpld_ctrl, cpld_r9 = 7, cpld_r12;
+
+static void cpld_apply(void) {
+	unsigned int base;
+	int hires = cpld_ctrl & 0x01;
+
+	control = (cpld_ctrl & 0x02) | (cpld_ctrl & 0x80);
+	memset(regs, 0, 64);
+	regs[1] = 40;			/* doubled by control bit 1 for 80 columns */
+	regs[6] = 25;
+	regs[8] = 0x40 | ((cpld_ctrl & 0x08) ? 3 : ((cpld_ctrl & 0x10) ? 2 : 0));
+	regs[9] = cpld_r9 & 15;
+	regs[10] = 0x20;		/* no cursor */
+	regs[22] = 8;
+	regs[23] = 31;			/* all pixel rows of the character */
+	regs[26] = 0xf0;
+	regs[28] = (cpld_r12 & 0xc0) >> 1;
+	regs[32] = 0x90 | (hires ? 0x02 : 0);
+	regs[38] = 8;
+	regs[39] = 40;			/* centre 400 lines in 480 */
+	base = hires ? ((cpld_r12 & 0xfc) << 8) : 0x8000 + ((cpld_r12 & 0x3c) << 8);
+	regs[12] = base >> 8;
+	regs[13] = base & 0xff;
+	regs[14] = 0xff;		/* cursor address off screen */
+}
+
+void viccy2_set_cpld(int flag) {
+	cpld = flag;
+	if (cpld) cpld_apply();
+}
+
+int viccy2_is_cpld(void) { return cpld; }
+
+void viccy2_set_control(uchar value) {
+	if (cpld) {
+		cpld_ctrl = value;
+		cpld_apply();
+		return;
+	}
+	control = value;
+}
 void viccy2_set_charset(uchar value) { charset = value & 1; }
 
 static unsigned int address(const uchar *p) {
@@ -330,6 +383,7 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	split = irq_state = 0;
 	display_started = display_row = display_line = display_phase = 0;
 	memset(text_cells, 0x20, sizeof(text_cells));
+	if (cpld) cpld_apply();
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;
@@ -380,6 +434,13 @@ static scnt read_register(unsigned int n) {
 
 void viccy2_wr(scnt addr, scnt val) {
 	unsigned int port = addr & 0x7f;
+	if (cpld) {
+		/* CRTC: index at even, data at odd addresses; only R9 and R12 */
+		if (!(addr & 1)) index_reg = val & 0x1f;
+		else if (index_reg == 9) cpld_r9 = val, cpld_apply();
+		else if (index_reg == 12) cpld_r12 = val, cpld_apply();
+		return;
+	}
 	if (port == 0 || port == 2) index_reg = val & 0x7f;
 	else if (port == 1 || port == 3) {
 		write_register(index_reg, val);
@@ -389,6 +450,7 @@ void viccy2_wr(scnt addr, scnt val) {
 
 scnt viccy2_peek(scnt addr) {
 	unsigned int port = addr & 0x7f;
+	if (cpld) return 0xff;		/* the CPLD CRTC registers are write only */
 	if (port == 0) return 0x80;
 	if (port == 2) return index_reg;
 	if (port == 1 || port == 3) return read_register(index_reg);
@@ -398,6 +460,7 @@ scnt viccy2_peek(scnt addr) {
 
 scnt viccy2_rd(scnt addr) {
 	scnt value = viccy2_peek(addr);
+	if (cpld) return value;
 	if ((addr & 0x7f) == 3) index_reg = (index_reg + 1) & 0x7f;
 	return value;
 }

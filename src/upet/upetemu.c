@@ -19,6 +19,7 @@
 #include	"vdrive.h"
 #include	"mem.h"
 #include	"upetmem.h"
+#include	"ctrl.h"
 #include	"mon.h"
 #include	"stop.h"
 #include	"labels.h"
@@ -69,11 +70,14 @@ static int rtc_set_img(const char *name) {
  *			one of the 16 Fast RAM pages (prefix '-' to disable).
  *			Default is the wide mapping ($00-$0f Fast RAM, $10-$1f
  *			Video RAM, $20-$3f CS/A bus)
+ *   CPLD		emulate the CPLD Micro-PET: video control at $e800, no
+ *			colour RAM, only CRTC R9 and R12, 640x480 60 Hz, and the
+ *			low 32k bank as with LOW32KFONLY (prefix '-' to disable)
  *   RTC=yyyymmdd-hhmm	RTC start time
  */
 int upet_hardware_option(const char *list) {
-	static int enabled[3];
-	int next[3] = { enabled[0], enabled[1], enabled[2] };
+	static int enabled[4];
+	int next[4] = { enabled[0], enabled[1], enabled[2], enabled[3] };
 	const char *p = list;
 	char rtc_start[14] = "";
 
@@ -101,6 +105,7 @@ int upet_hardware_option(const char *list) {
 		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
 		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
 		else if (len == 11 && !strncmp(p, "LOW32KFONLY", len)) index = 2;
+		else if (len == 4 && !strncmp(p, "CPLD", len)) index = 3;
 		else {
 			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
 			return -1;
@@ -113,9 +118,11 @@ int upet_hardware_option(const char *list) {
 	enabled[0] = next[0];
 	enabled[1] = next[1];
 	enabled[2] = next[2];
+	enabled[3] = next[3];
 	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
-	mem_set_low32k_fonly(enabled[2]);
+	mem_set_low32k_fonly(enabled[2] || enabled[3]);
+	ctrl_set_cpld(enabled[3]);
 	return 0;
 }
 
@@ -123,7 +130,7 @@ int upet_hardware_option(const char *list) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
-	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 

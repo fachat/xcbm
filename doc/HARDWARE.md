@@ -162,6 +162,12 @@ Older FPGA versions only use bits 0-3 and only map Fast RAM; bits 4-7 are ignore
 back as 0. The emulator simulates this with the hardware option `-H LOW32KFONLY`.
 The emulator has no CS/A bus memory: with $20 and above the low 32k read as an empty bus.
 
+The original CPLD Micro-PET is simulated with `-H CPLD`. It has the video control register at
+$e800 (b0 hires, b1 80 columns, b2 as bit 2 of $e807, b3 single pixel rows, b4 duplicate
+instead of blank raster lines, b7 video off), no colour RAM, a 4k $8xxx window in one of four
+4k blocks ($e805 bits 1-2, bit 0 swaps the 2k halves), no $e804/$e806/$e807, and only the CRTC
+registers R9 and R12 (640x480 at 60 Hz). The low 32k bank works as with `LOW32KFONLY`.
+
 ### $e803 (59395) Speed Control
 
 - Bit 0/1: speed mode
@@ -228,7 +234,8 @@ So, the colour RAM window at $8800-$8fff maps correspondingly to start at
 In this mode, the colour window is switched off, and normal video memory is mapped instead (i.e. the full 4k of video window
 is mapped into the character memory. 
 
-As a result, only bits 1 and 2 are valid from the Video window register.
+Bits 0-2 still select the start of the window in 2k steps: $8000-$87ff shows the
+selected 2k block, $8800-$8fff the next one (wrapping around from $b800 to $8000).
 
 ### $e806 (59398) Page 9 Map
 

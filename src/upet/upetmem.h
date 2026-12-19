@@ -15,6 +15,8 @@ void mem_set_low32k_fonly(int flag);
 int mem_get_low32k_fonly(void);
 void mem_set_vidblk(byte b);
 void mem_set_vctrl(byte b);
+/* emulate the CPLD Micro-PET: video control at $e800, no colour RAM */
+void mem_set_cpld(int flag);
 uchar *mem_video_ram(void);
 
 

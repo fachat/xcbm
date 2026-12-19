@@ -124,6 +124,9 @@ alarm_t clr_vdrive = {
 static CLOCK frame_cycles(void) {
 	// 720x576p50: 864 x 625 dots at 27 MHz = 20000 us
 	// 720x480p60: 858 x 525 dots at 27 MHz = 16683 us
+	// CPLD Micro-PET: 640x480p60, 800 x 525 dots at 25 MHz = 16800 us
+	if (viccy2_is_cpld())
+		return 16800;
 	return (viccy2_frame_rate() == 60) ? 16683 : 20000;
 }
 

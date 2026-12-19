@@ -23,11 +23,30 @@ static byte r2_bank;
 static byte r3_speed;
 static byte r4_vidblk;
 
+/*
+ * CPLD Micro-PET (-H CPLD): the video control register is at $e800 (with a
+ * different bit layout), there is no $e804, $e806 or $e807, and $e803 has no
+ * bit 7. The register bank select at $e800 of the FPGA does not exist.
+ */
+static int cpld;
+
+void ctrl_set_cpld(int flag) {
+	cpld = flag;
+	r0_vid = 0;
+	mem_set_cpld(flag);
+	viccy2_set_cpld(flag);
+}
+
 /* write control ports e800-e807 */
 void ctrl_wr(scnt adr, scnt val) {
 
 	switch (adr & 0x0f) {
 	case 0:
+		if (cpld) {
+			r0_vid = val;
+			mem_set_vctrl(val);
+			viccy2_set_control(val);
+		}
 		break;
 	case 1:
 		r1_memmap = val & 0xfb;
@@ -42,7 +61,7 @@ void ctrl_wr(scnt adr, scnt val) {
 		break;
 	case 3:
 		// bits 0-1: speed, bit 7: hide bogus cycles in slow modes
-		r3_speed = val & 0x83;
+		r3_speed = val & (cpld ? 0x03 : 0x83);
 		cpu_set_speed_mode(r3_speed & 0x03);
 		cpu_set_hide_bogus(r3_speed & 0x80);
 		break;
@@ -51,6 +70,7 @@ void ctrl_wr(scnt adr, scnt val) {
 		mem_set_vidblk(r4_vidblk);
 		break;
 	case 7:
+		if (cpld) break;
 		r0_vid = val;
 		mem_set_vctrl(r0_vid);
 		viccy2_set_control(r0_vid);
@@ -66,7 +86,7 @@ scnt ctrl_rd(scnt adr) {
 
 	switch (adr & 0x0f) {
 	case 0:
-		return 0xff;
+		return cpld ? r0_vid : 0xff;
 	case 1:
 		return r1_memmap;
 	case 2:
@@ -76,7 +96,7 @@ scnt ctrl_rd(scnt adr) {
 	case 5:
 		return r4_vidblk;
 	case 7:
-		return r0_vid;
+		return cpld ? 0 : r0_vid;
 	default:
 		return 0;
 	}

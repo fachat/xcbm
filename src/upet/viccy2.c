@@ -360,6 +360,14 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 		}
 	}
 	/* Distribute fractional CPU cycles across scanlines without drift. */
+	if (cpld) {
+		/* 800 x 524 dots at 25 MHz = 838400 clocks of 50 MHz per frame,
+		   in ticks of the 50/48 MHz CPLD bus clock */
+		line_fraction += 800 * 524 * 2;
+		set_alarm_clock_plus(alarm, line_fraction / (lines * 48));
+		line_fraction %= lines * 48;
+		return;
+	}
 	line_fraction += 1000000;
 	set_alarm_clock_plus(alarm, line_fraction / (lines * rate));
 	line_fraction %= lines * rate;

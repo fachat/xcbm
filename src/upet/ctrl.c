@@ -35,6 +35,7 @@ void ctrl_set_cpld(int flag) {
 	r0_vid = 0;
 	mem_set_cpld(flag);
 	viccy2_set_cpld(flag);
+	cpu_set_clock_12m5(flag);
 }
 
 /* write control ports e800-e807 */
@@ -84,9 +85,16 @@ void ctrl_wr(scnt adr, scnt val) {
 /* read control ports e800-e807 */
 scnt ctrl_rd(scnt adr) {
 
+	/* The control registers of the CPLD Micro-PET are write-only. What a
+	   read returns is undefined on the real machine; the emulator returns 0,
+	   so software that writes back what it read gets 40 columns and the
+	   screen window at $8xxx, like the burn-in did on the real machine. */
+	if (cpld && (adr & 0x0f) < 8)
+		return 0;
+
 	switch (adr & 0x0f) {
 	case 0:
-		return cpld ? r0_vid : 0xff;
+		return 0xff;
 	case 1:
 		return r1_memmap;
 	case 2:
@@ -96,7 +104,7 @@ scnt ctrl_rd(scnt adr) {
 	case 5:
 		return r4_vidblk;
 	case 7:
-		return cpld ? 0 : r0_vid;
+		return r0_vid;
 	default:
 		return 0;
 	}

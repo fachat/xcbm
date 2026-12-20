@@ -115,7 +115,7 @@ In addition, if enabled, the PET 8296 control port is available:
 
 This is an overview on the register set:
 
-- $e800 (59392)  [Video control (outdated)](#e800-59392-video-control)
+- $e800 (59392)  [Register bank select](#e800-59392-register-bank-select)
 - $e801 (59393)  [Memory map control](#e801-59393-memory-map-control)
 - $e802 (59394)  [Low32k bank](#e802-59394-low32k-bank)
 - $e803 (59395)  [Speed control](#e803-59395-speed-control)
@@ -126,13 +126,58 @@ This is an overview on the register set:
 
 ### $e800 (59392) Register Bank Select
 
-Select the register bank used at addresses $e800-$e80f. 
-Functionality aims to implement the [CBM PET Extensions](https://github.com/DLehenbauer/cbm-pet-extensions/tree/main) started 
-by Daniel Lehenbauer.
+Select the register bank used at addresses $e801-$e80f. 
+Functionality aims to implement the [Standard for CBM/PET Memory-Mapped Extensions](https://github.com/DLehenbauer/cbm-pet-extensions/blob/main/docs/core-standard.md) 
+started by Daniel Lehenbauer.
 
 Currently only these banks are supported:
 
 - $ff - legacy Micro-/Ulti-PET page, with registers as described here.
+
+#### Hardware detection (goal, not yet implemented)
+
+The goal is to implement the discovery and identification scheme of the standard:
+
+- Bank $e8: open bus. Reads from $e800-$e80f return $e8, writes to $e801-$e80f are ignored. 
+  Selected on power-on reset, so the extensions are invisible until software selects another bank.
+  Note: software (incl. the boot code) then has to select bank $ff before using the registers below.
+- Bank $00: discovery and identification, see below.
+- Bank $ff (and downwards): private Micro-/Ulti-PET registers.
+
+Detection: select bank $e8 and check that $e801 reads $e8; then select bank $00 and check that $e801 reads $e2.
+
+Bank $00 registers:
+
+| Address | Name | Contents |
+|---|---|---|
+| $e801 | FORMAT | always $e2 |
+| $e802 | HWID_L | hardware ID low byte: board family and FPGA generation (see below) |
+| $e803 | HWID_H | hardware ID high byte: fixed $af |
+| $e804 | HW_MAJOR | board version, major/minor as high/low nibble, e.g. $14 for 1.4, $30 for 3.0 |
+| $e805 | HW_MINOR | feature level (see below) |
+| $e806-$e80e | CAP | capability bits for standard banks (none defined yet) |
+| $e80f | STR_BANK | first private bank with a printable ID string, or $00 |
+
+HWID_L high nibble (board family):
+
+- $0x: Micro-PET
+- $1x: Ultra-CPU
+- $2x: Ulti-PET. Where Ulti-PET and Ultra-CPU use the same FPGA setup (e.g. ShellUltra), it is $2x also on the Ultra-CPU.
+
+HWID_L low nibble (hardware generation):
+
+- 0: CPLD (for completeness only - the CPLD is too small to implement this scheme)
+- 1: Spartan6 XC6SLX9, like most boards
+- 2: Spartan6 XC6SLX25, like the Ultra-CPU 3
+
+HW_MINOR (feature level):
+
+- $00: b/w video (CPLD level)
+- $01: colour and VGA video output
+- $02: HDMI video output
+- $03: HDMI and additional RAM (Ultra-CPU 3.0, additional RAM not yet utilized)
+
+Examples: Ulti-PET 1.3a = HWID $af21, HW_MAJOR $13, HW_MINOR $01; Ultra-CPU 3.0a = HWID $af12, HW_MAJOR $30, HW_MINOR $03.
 
 
 ### $e801 (59393) Memory Map Control
@@ -167,6 +212,15 @@ $e800 (b0 hires, b1 80 columns, b2 as bit 2 of $e807, b3 single pixel rows, b4 d
 instead of blank raster lines, b7 video off), no colour RAM, a 4k $8xxx window in one of four
 4k blocks ($e805 bits 1-2, bit 0 swaps the 2k halves), no $e804/$e806/$e807, and only the CRTC
 registers R9 and R12 (640x480 at 60 Hz). The low 32k bank works as with `LOW32KFONLY`.
+The control registers $e800-$e807 are write-only on the CPLD; the emulator reads them as 0.
+The CPLD has no CS/A bus, and its VIA and PIAs are on the board, clocked with the CPU clock,
+so I/O accesses do not wait for a 1 MHz bus cycle (the emulator's VIA timers still count at
+the bus clock, see below).
+With `-H CPLD`, the emulator also uses the timing of the 12.5 MHz system: a 50 MHz clock with
+48 clock cycles per bus cycle, so the CPU runs at 12.5 MHz and the "1 MHz" bus and timer clock
+at 50/48 = 1.042 MHz. The 1/2/4 MHz cycles end 12, 24, 36 and 48 clocks into each bus cycle,
+$e803 has no bit 7 (bogus cycles always wait), and the screen interrupt comes every 16.77 ms
+(800 x 524 dots at 25 MHz), i.e. every 17466 2/3 bus clock cycles.
 
 ### $e803 (59395) Speed Control
 

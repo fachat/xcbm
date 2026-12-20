@@ -143,8 +143,16 @@ struct CPUEvent timer_ev;
  * placed just before the last valid cycle where possible (see below), the
  * rest at the end of the instruction (timer_handler()).
  */
-#define	QCLK_PER_US	54
 #define	QCLK_PER_CYCLE	4
+
+/*
+ * qclk per 1 MHz bus cycle (and per tick of the peripheral clock that drives
+ * the alarms): 54 for the 54 MHz clock (ClockVGA13M.vhd), or 48 for the
+ * 50 MHz clock of the 12.5 MHz system (ClockVGA12M.vhd, CPLD Micro-PET),
+ * where the "1 MHz" bus clock actually runs at 50/48 = 1.0417 MHz.
+ */
+static unsigned int qclk_per_us = 54;
+#define	QCLK_PER_US	qclk_per_us
 
 static int (*cycle_is_bus)(unsigned int address);	/* NULL: old model (fixed scaling) */
 
@@ -174,9 +182,24 @@ static unsigned long long qclk_now;		/* end of the last CPU cycle, in qclk */
 static unsigned long long us_done;		/* microseconds passed on to the alarms */
 
 /* end of a slow cycle (trigger slot + one memory clock), qclk within each us */
-static const unsigned char slots_1m[] = { 52 };
-static const unsigned char slots_2m[] = { 26, 52 };
-static const unsigned char slots_4m[] = { 12, 26, 38, 52 };
+static const unsigned char slots13_1m[] = { 52 };
+static const unsigned char slots13_2m[] = { 26, 52 };
+static const unsigned char slots13_4m[] = { 12, 26, 38, 52 };
+/* 12.5 MHz system: the triggers are at qclk 43/44, 19/20, 7/8 and 31/32, so
+   the cycles end with the following memory clock */
+static const unsigned char slots12_1m[] = { 48 };
+static const unsigned char slots12_2m[] = { 24, 48 };
+static const unsigned char slots12_4m[] = { 12, 24, 36, 48 };
+
+static const unsigned char *slots_1m = slots13_1m, *slots_2m = slots13_2m, *slots_4m = slots13_4m;
+static int nslots_1m = 1, nslots_2m = 2, nslots_4m = 4;
+
+void cpu_set_clock_12m5(int flag) {
+	qclk_per_us = flag ? 48 : 54;
+	slots_1m = flag ? slots12_1m : slots13_1m;
+	slots_2m = flag ? slots12_2m : slots13_2m;
+	slots_4m = flag ? slots12_4m : slots13_4m;
+}
 
 void cpu_set_speed_mode(unsigned int mode) {
 	static const unsigned int steps[] = {100, 50, 25, 8};
@@ -201,9 +224,9 @@ static unsigned long long next_slot(unsigned long long t) {
 	unsigned long long base = t - (t % QCLK_PER_US);
 
 	switch (speed_mode) {
-	case 0: slots = slots_1m; n = sizeof(slots_1m); break;
-	case 1: slots = slots_2m; n = sizeof(slots_2m); break;
-	default: slots = slots_4m; n = sizeof(slots_4m); break;
+	case 0: slots = slots_1m; n = nslots_1m; break;
+	case 1: slots = slots_2m; n = nslots_2m; break;
+	default: slots = slots_4m; n = nslots_4m; break;
 	}
 	for (;;) {
 		for (i = 0; i < n; i++) {

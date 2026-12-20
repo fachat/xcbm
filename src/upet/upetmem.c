@@ -243,6 +243,11 @@ int mem_is_bus(unsigned int addr) {
 	unsigned int bnk = (addr >> 16) & 0xff;
 	unsigned int a = addr & 0xffff;
 
+	/* The CPLD Micro-PET has no CS/A bus, and its VIA and PIAs are on the
+	   board, clocked with the CPU clock: no access waits for a 1 MHz bus */
+	if (cpld) {
+		return 0;
+	}
 	if (bnk >= 0x10 && bnk < 0x20) {
 		return 1;
 	}

@@ -13,6 +13,8 @@ update:
 status:
 	git status 
 
+rebuild: clean all
+
 clean:
 	make -C src clean
 	rm -f c64.log

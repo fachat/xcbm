@@ -38,6 +38,10 @@ void cpu_set_cycle_model(int (*is_bus)(unsigned int address));
 unsigned long long cpu_cycle_end(unsigned long long t, int valid, int bus);
 unsigned long long cpu_get_qclk(void);
 
+/* 12.5 MHz system (50 MHz clock, CPLD Micro-PET): 48 instead of 54 qclk per
+   1 MHz bus cycle and peripheral clock tick, see ClockVGA12M.vhd */
+void cpu_set_clock_12m5(int flag);
+
 /* force all accesses to bank 0 while the CPU is in emulation mode
    (Micro-PET $e801 bit 0) */
 void cpu_set_force_bank0(int flag);

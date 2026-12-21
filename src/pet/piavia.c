@@ -43,6 +43,11 @@ PIA pia1;
 static uchar key_row = 0;
 static uchar vdrive = 0;
 
+static uchar fixture_cb1_net(void);
+static void fixture_update(void);
+static int fixture;
+extern VIA via;
+
 static uchar pia1_get_porta(uchar origdata) {
 	uchar rv = key_row;
 
@@ -52,7 +57,14 @@ static uchar pia1_get_porta(uchar origdata) {
 		rv |= 0x40;
 	}
 
-	rv |= 0x80;	// unused DIAG inputs
+	if (fixture) {
+		// DIAG (userport pin 5) is wired to CB1 (pin 6), which the
+		// VIA may drive as shift clock: bring it up to date
+		via_catch_up(&via);
+		rv |= (((pia1.data_a | ~pia1.ddir_a) & 0x80) && via_cb1_out_phi2(&via) != 0) ? 0x80 : 0;
+	} else {
+		rv |= 0x80;	// unused DIAG inputs
+	}
 
 	return rv; 
 }
@@ -61,6 +73,8 @@ static void pia1_set_porta(uchar data, uchar dir) {
 
 	// all input pins read as high
 	key_row = (data | ~dir) & 0x0f;
+
+	if (fixture) fixture_update();
 }
 
 static void pia1_set_ca2(uchar flag) {
@@ -82,6 +96,8 @@ void io_set_vdrive(uchar flag) {
 
 	pia_cb1(&pia1, flag ? PIA_CX1_HIGH : PIA_CX1_LOW);
 	vdrive = flag;
+	// also on VIA PB5
+	via_inputs_changed(&via);
 }
 
 // PIA2
@@ -148,6 +164,11 @@ static uchar via_get_portb(uchar outdata) {
 
 	uchar rv = outdata & 0x1e;
 
+	if (fixture) {
+		// PB3 (userport pin 7) is wired to PA4 (pin H)
+		rv = (rv & ~0x08) | ((via_pa_out(&via) & via_pb_out(&via) & 0x10) ? 0x08 : 0);
+	}
+
 	if (!parallel_get_ndac()) {
 		rv |= 0x01;
 	}
@@ -171,6 +192,80 @@ static void via_set_portb(uchar data, uchar dir) {
 
 	parallel_cpu_set_nrfd(!(data & 0x02));
 	parallel_cpu_set_atn(!(data & 0x04));
+
+	if (fixture) fixture_update();
+}
+
+static void (*via_cb2_sound)(uchar flag, CLOCK clock);
+
+static void via_set_cb2(uchar flag, CLOCK clock) {
+	if (via_cb2_sound) via_cb2_sound(flag, clock);
+	if (fixture) fixture_update();
+}
+
+static void via_set_out(uchar data, uchar dir) {
+	(void) data; (void) dir;
+	if (fixture) fixture_update();
+}
+
+static void via_set_ca2(uchar flag) {
+	(void) flag;
+	if (fixture) fixture_update();
+}
+
+static void via_set_cb1(uchar flag, CLOCK clock) {
+	(void) flag; (void) clock;
+	if (fixture) fixture_update();
+}
+
+// ----------
+// Userport test fixture of the pet_viapia_tests (-H VIAPIATESTS on the
+// Micro-PET emulator). The connections, with userport pin names:
+//
+//	C (PA0) - D (PA1)		E (PA2) - F (PA3)
+//	J (PA5) - K (PA6)		H (PA4) - 7 (PB3)
+//	L (PA7) - M (CB2)		5 (PIA1 PA7, DIAG) - 6 (CB1)
+//	B (CA1) - 11 (CA2)
+//
+// Each pair of pins is one net. Pins that are not driven are pulled up,
+// and where two outputs drive a net, low wins.
+
+static uchar fixture_cb1_net(void) {
+	uchar pia = (pia1.data_a | ~pia1.ddir_a) & 0x80;
+	int cb1 = via_cb1_out(&via);
+	return pia && cb1 != 0;
+}
+
+static uchar via_get_porta(uchar outdata) {
+	uchar pa = via_pa_out(&via);
+	uchar pb = via_pb_out(&via);
+	int cb2 = via_cb2_out(&via);
+	uchar rv = 0;
+	(void) outdata;
+
+	if (!fixture) return 0xff;
+
+	if ((pa & 0x03) == 0x03) rv |= 0x03;
+	if ((pa & 0x0c) == 0x0c) rv |= 0x0c;
+	if ((pa & 0x60) == 0x60) rv |= 0x60;
+	if ((pa & 0x10) && (pb & 0x08)) rv |= 0x10;
+	if ((pa & 0x80) && cb2 != 0) rv |= 0x80;
+	return rv;
+}
+
+static void fixture_update(void) {
+	int ca2 = via_ca2_out(&via);
+	via_ca1(&via, ca2 != 0);
+	via_cb1(&via, fixture_cb1_net());
+	via_cb2(&via, (via_pa_out(&via) & 0x80) && via_cb2_out(&via) != 0);
+	via_inputs_changed(&via);
+}
+
+static int initialised;
+
+void piavia_set_fixture(int flag) {
+	fixture = flag;
+	if (initialised) fixture_update();
 }
 
 
@@ -212,14 +307,22 @@ int piavia_init(BUS *bus) {
 	// VIA
 	via_init(&via, bus, "VIA");
 
+	via.get_port_a_in = via_get_porta;
+	via.set_port_a_out = via_set_out;
+	via.set_ca2_out = via_set_ca2;
 	via.get_port_b_in = via_get_portb;
 	via.set_port_b_out = via_set_portb;
+	via.set_cb1_out = via_set_cb1;
+	via.set_cb2_out = via_set_cb2;
 	if (sound_init(&bus->actx, 1000000) == 0)
-		via.set_cb2_out = sound_set_level;
+		via_cb2_sound = sound_set_level;
 
 	// interrupts
 	via.set_interrupt = cpu_set_irq;
 	via.int_num = VIA_INT_MASK;
+
+	initialised = 1;
+	if (fixture) fixture_update();
 
 	return(0);
 }

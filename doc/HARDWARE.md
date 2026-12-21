@@ -52,6 +52,18 @@ This is an overview on the address ranges and FPGA register set:
 - $e880-$e8df: [Video interface](VIDEO.md) or [below](#crtc-emulation) (built-in to the FPGA; 96 bytes when memory-mapped)
 - $e8e0-$e8ff: BUS: DUAL SID Board SID 2
 
+### xupet VIA and PIA
+
+The VIA is emulated cycle by cycle on the 1 MHz bus clock, as a C version of the FPGA VIA of
+the CS/A PETIO board (`cbmio/petio/via6522*.vhd`). The PIAs follow `cbmio/petio/pia6520.vhd`
+(interrupt flags are set on the active edge whether or not the interrupt is enabled, CA2/CB2
+input flags, handshake/pulse/manual output modes). With these the emulator passes the
+`pet_viapia_tests`.
+
+`-H VIAPIATESTS` wires the userport test fixture those tests need:
+PA0-PA1, PA2-PA3, PA5-PA6, PA4-PB3, PA7-CB2, PIA1 PA7 (DIAG)-CB1, and CA2-CA1.
+Pins that are not driven are pulled up; where two outputs drive the same wire, low wins.
+
 ### xupet serial ports
 
 The xupet emulator can provide two optional 16550-compatible UARTs at

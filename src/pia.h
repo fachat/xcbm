@@ -55,6 +55,10 @@ typedef struct PIA {
 	uchar last_cb1;
 	uchar last_cb2;
 
+	// CA2 / CB2 output: handshake/pulse state and current level
+	uchar ca2_pulse, cb2_pulse;
+	uchar ca2_out, cb2_out;
+
 	// management
 
 	const char * name;

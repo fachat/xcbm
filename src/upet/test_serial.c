@@ -40,6 +40,7 @@ static int low32k_fonly = -1;
 void mem_set_low32k_fonly(int flag) { low32k_fonly = flag; }
 static int cpld_mode = -1;
 void ctrl_set_cpld(int flag) { cpld_mode = flag; }
+unsigned long long cpu_get_ns(void) { return 0; }
 static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }
 void io_wr(scnt, scnt);
@@ -103,6 +104,9 @@ int main(int argc, char **argv) {
 	assert(fixture_mode == 1 && cpld_mode == 0);
 	assert(upet_hardware_option("-VIAPIATESTS") == 0);
 	assert(fixture_mode == 0);
+	assert(upet_hardware_option("REALCLK") == 0);
+	assert(upet_hardware_option("-REALCLK,UART1") == 0);
+	assert(upet_hardware_option("REALCLKX") != 0);
 	capture = tmpfile();
 	assert(capture);
 	saved = dup(STDERR_FILENO);

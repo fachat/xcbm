@@ -78,11 +78,20 @@ static int rtc_set_img(const char *name) {
  *   VIAPIATESTS		wire the userport test fixture of the pet_viapia_tests:
  *			PA0-PA1, PA2-PA3, PA5-PA6, PA4-PB3, PA7-CB2,
  *			PIA1 PA7 (DIAG)-CB1, CA2-CA1 (prefix '-' to disable)
+ *   REALCLK		let the RTC run on the host clock instead of the
+ *			emulated time (prefix '-' to disable)
  *   RTC=yyyymmdd-hhmm	RTC start time
  */
+/* RTC time source: emulated time, or the host clock with REALCLK */
+static int rtc_realclk;
+
+void upet_rtc_set_clock(void) {
+	rtc_set_time_source(rtc_realclk ? NULL : cpu_get_ns);
+}
+
 int upet_hardware_option(const char *list) {
-	static int enabled[5];
-	int next[5] = { enabled[0], enabled[1], enabled[2], enabled[3], enabled[4] };
+	static int enabled[6];
+	int next[6] = { enabled[0], enabled[1], enabled[2], enabled[3], enabled[4], enabled[5] };
 	const char *p = list;
 	char rtc_start[14] = "";
 
@@ -112,6 +121,7 @@ int upet_hardware_option(const char *list) {
 		else if (len == 11 && !strncmp(p, "LOW32KFONLY", len)) index = 2;
 		else if (len == 4 && !strncmp(p, "CPLD", len)) index = 3;
 		else if (len == 11 && !strncmp(p, "VIAPIATESTS", len)) index = 4;
+		else if (len == 7 && !strncmp(p, "REALCLK", len)) index = 5;
 		else {
 			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
 			return -1;
@@ -126,11 +136,14 @@ int upet_hardware_option(const char *list) {
 	enabled[2] = next[2];
 	enabled[3] = next[3];
 	enabled[4] = next[4];
+	enabled[5] = next[5];
 	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
 	mem_set_low32k_fonly(enabled[2] || enabled[3]);
 	ctrl_set_cpld(enabled[3]);
 	piavia_set_fixture(enabled[4]);
+	rtc_realclk = enabled[5];
+	upet_rtc_set_clock();
 	return 0;
 }
 
@@ -189,6 +202,9 @@ int main(int argc, char *argv[])
 	CPU *cpu = cpu_init("main", 1000000, 16, 0, UPETPAGESMASK);
 	// 13.5 MHz memory clock with stretched cycles, bogus cycles and 1 MHz bus sync
 	cpu_set_cycle_model(mem_is_bus);
+	// the RTC runs on the emulated time, like the real chip relative to the
+	// CPU, or on the host clock with -H REALCLK
+	upet_rtc_set_clock();
 
 	video_init(cpu->bus, 1000000/50);
 

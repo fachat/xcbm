@@ -37,6 +37,8 @@ void cpu_set_cycle_model(int (*is_bus)(unsigned int address));
 /* end time (in 54 MHz qclk ticks) of a CPU cycle starting at t */
 unsigned long long cpu_cycle_end(unsigned long long t, int valid, int bus);
 unsigned long long cpu_get_qclk(void);
+/* emulated time in ns */
+unsigned long long cpu_get_ns(void);
 
 /* 12.5 MHz system (50 MHz clock, CPLD Micro-PET): 48 instead of 54 qclk per
    1 MHz bus cycle and peripheral clock tick, see ClockVGA12M.vhd */

@@ -12,6 +12,10 @@ int rtc_set_start(const char *value);
 int rtc_check_start(const char *value);
 void rtc_init(void);
 
+/* let the clock run on the given time (in ns, e.g. the emulated time),
+   instead of the host clock */
+void rtc_set_time_source(unsigned long long (*ns)(void));
+
 void rtc_select(bool select);
 uint8_t rtc_handle(uint8_t inbyte);
 

@@ -55,6 +55,7 @@
 #include "upetemu.h"
 
 int upet_hardware_option(const char *list);
+void upet_rtc_set_clock(void);
 
 static const char *keys = "";
 static int set_keys(const char *k) { keys = k; return 0; }
@@ -274,6 +275,8 @@ int main(int argc, char *argv[]) {
 	cpu = cpu_init("main", 1000000, 16, 0, UPETPAGESMASK);
 	// 13.5 MHz memory clock with stretched cycles, bogus cycles and 1 MHz bus sync
 	cpu_set_cycle_model(mem_is_bus);
+	// the RTC runs on the emulated time (or the host clock with -H REALCLK)
+	upet_rtc_set_clock();
 	video_init(cpu->bus, 1000000/50);
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), 0);
 	key_init(cpu->bus);

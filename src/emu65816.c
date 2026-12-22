@@ -263,6 +263,11 @@ unsigned long long cpu_get_qclk(void) {
 	return qclk_now;
 }
 
+/* emulated time in ns (from the system clock count) */
+unsigned long long cpu_get_ns(void) {
+	return qclk_now / QCLK_PER_US * 1000 + qclk_now % QCLK_PER_US * 1000 / QCLK_PER_US;
+}
+
 /* pass the full microseconds since the last call on to the alarms (1 MHz) */
 static void advance_us(void) {
 	unsigned long long us = qclk_now / QCLK_PER_US;

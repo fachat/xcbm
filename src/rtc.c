@@ -27,6 +27,32 @@ static struct timespec last_tick;
 static long remainder_ns;
 bool rtc_attached;
 
+/* optional time source (e.g. the emulated time), else the host clock */
+static unsigned long long (*time_source_ns)(void);
+
+static void get_time(struct timespec *t)
+{
+	if (time_source_ns) {
+		unsigned long long ns = time_source_ns();
+		t->tv_sec = (time_t)(ns / 1000000000ULL);
+		t->tv_nsec = (long)(ns % 1000000000ULL);
+		return;
+	}
+	if (clock_gettime(CLOCK_MONOTONIC, t)) {
+		perror("RTC monotonic clock");
+		exit(EXIT_FAILURE);
+	}
+}
+
+void rtc_set_time_source(unsigned long long (*ns)(void))
+{
+	struct timespec now;
+	time_source_ns = ns;
+	get_time(&now);
+	last_tick = now;
+	remainder_ns = 0;
+}
+
 static int bcd(int n) { return (n / 10) * 16 + n % 10; }
 static int unbcd(int n) { return (n >> 4) * 10 + (n & 15); }
 
@@ -132,10 +158,7 @@ static void tick(void)
 	struct timespec now;
 	long long ns, ticks;
 	int current, step;
-	if (clock_gettime(CLOCK_MONOTONIC, &now)) {
-		perror("RTC monotonic clock");
-		exit(EXIT_FAILURE);
-	}
+	get_time(&now);
 	ns = (long long)(now.tv_sec - last_tick.tv_sec) * 1000000000LL +
 		now.tv_nsec - last_tick.tv_nsec + remainder_ns;
 	last_tick = now;
@@ -173,10 +196,7 @@ static void reset_clock(const struct tm *t)
 	regs[6] = bcd(t->tm_mon + 1) | (t->tm_year % 4 == 0 ? 0x20 : 0);
 	regs[7] = bcd(t->tm_year % 100);
 	remainder_ns = 0;
-	if (clock_gettime(CLOCK_MONOTONIC, &last_tick)) {
-		perror("RTC monotonic clock");
-		exit(EXIT_FAILURE);
-	}
+	get_time(&last_tick);
 }
 
 static int save_image(void)

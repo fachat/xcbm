@@ -95,9 +95,15 @@ Host serial settings do not change the emulated UART divisor.
 ### xupet RTC and EEPROM
 
 SPI select 5 provides an MCP79510-compatible RTC, 64-byte SRAM and 128-byte
-EEPROM. The RTC starts from the host's local time and then advances using a
-monotonic clock, independently of subsequent host clock changes. The guest can
-read and set the RTC without changing the host clock.
+EEPROM. The RTC starts from the host's local time and then advances with the
+emulated time (as the real chip does relative to the CPU and the VIA timers),
+independently of subsequent host clock changes. If the emulator runs slower
+than real time, the RTC falls behind the host clock. With `-H REALCLK` the RTC
+runs on the host clock instead (a monotonic clock, so it also ignores host clock
+changes); it then stays in step with real time. Timing tests of the RTC against
+the emulated machine (such as the burn-in RTC test) need the emulated time, and
+fail with `REALCLK`. The guest can read and
+set the RTC without changing the host clock.
 Set a deterministic initial local calendar value (years 2000–2099) with:
 
 ```sh

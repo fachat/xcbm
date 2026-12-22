@@ -263,9 +263,12 @@ unsigned long long cpu_get_qclk(void) {
 	return qclk_now;
 }
 
-/* emulated time in ns (from the system clock count) */
+/* emulated time in ns (from the system clock count). The system clock is
+   54 MHz, or 50 MHz on the CPLD Micro-PET (where a 1 MHz bus cycle is 48
+   qclk, i.e. 0.96 us) */
 unsigned long long cpu_get_ns(void) {
-	return qclk_now / QCLK_PER_US * 1000 + qclk_now % QCLK_PER_US * 1000 / QCLK_PER_US;
+	unsigned int mhz = (QCLK_PER_US == 48) ? 50 : 54;
+	return qclk_now / mhz * 1000 + qclk_now % mhz * 1000 / mhz;
 }
 
 /* pass the full microseconds since the last call on to the alarms (1 MHz) */

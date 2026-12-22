@@ -22,6 +22,8 @@ int esc_getch(void) {
 	return c;
 }
 int stop_ack_flag(void) { return 0; }
+static int menu;
+static int in_menu(void) { return menu; }
 void key_irq(scnt adr);
 
 static void push_key(Uint32 type, SDL_Keycode key, SDL_Scancode scan) {
@@ -113,7 +115,7 @@ int main(void) {
 	push_key(SDL_KEYDOWN, SDLK_RCTRL, SDL_SCANCODE_RCTRL);
 	push_key(SDL_KEYDOWN, SDLK_1, SDL_SCANCODE_1);
 	pump();
-	assert(key_read_cols(6) == 0xbf && key_read_cols(8) == 0xdf);
+	assert(key_read_cols(6) == 0xbf && key_read_cols(8) == 0xfe);
 	key_irq(0);
 	push_key(SDL_KEYUP, SDLK_1, SDL_SCANCODE_1);
 	pump();
@@ -127,8 +129,50 @@ int main(void) {
 	pump();
 	key_irq(0);
 	assert(key_read_cols(0) == 0xf7 && key_read_cols(6) == 0xff);
-	assert(key_read_cols(8) == 0xdf);
+	assert(key_read_cols(8) == 0xfe);
 	lose_focus();
+
+	/* boot menu (CPU in native mode): Shift-8 is PET left shift + 8,
+	   for the German ("(") and the US ("*") layout, and on the terminal */
+	menu = 1;
+	key_set_menu_digits(in_menu);
+	push_key(SDL_KEYDOWN, SDLK_LSHIFT, SDL_SCANCODE_LSHIFT);
+	push_key(SDL_KEYDOWN, SDLK_8, SDL_SCANCODE_8);
+	push_text("(");
+	pump();
+	key_irq(0);
+	assert(key_read_cols(3) == 0xbf && key_read_cols(8) == 0xfe);
+	assert(key_read_cols(0) == 0xff);
+	key_irq(0);
+	lose_focus();
+	push_key(SDL_KEYDOWN, SDLK_RSHIFT, SDL_SCANCODE_RSHIFT);
+	push_key(SDL_KEYDOWN, SDLK_8, SDL_SCANCODE_8);
+	push_text("*");
+	pump();
+	key_irq(0);
+	assert(key_read_cols(3) == 0xbf && key_read_cols(8) == 0xfe);
+	assert(key_read_cols(5) == 0xff);
+	key_irq(0);
+	lose_focus();
+	terminal_char = '(';
+	key_irq(0);
+	assert(key_read_cols(3) == 0xbf && key_read_cols(8) == 0xfe);
+	key_irq(0);
+	/* outside the boot menu, "(" is the PET "(" key */
+	menu = 0;
+	push_key(SDL_KEYDOWN, SDLK_LSHIFT, SDL_SCANCODE_LSHIFT);
+	push_key(SDL_KEYDOWN, SDLK_8, SDL_SCANCODE_8);
+	push_text("(");
+	pump();
+	key_irq(0);
+	assert(key_read_cols(0) == 0xef && key_read_cols(3) == 0xff);
+	key_irq(0);
+	lose_focus();
+	terminal_char = '(';
+	key_irq(0);
+	assert(key_read_cols(0) == 0xef && key_read_cols(3) == 0xff);
+	key_irq(0);
+	key_set_menu_digits(NULL);
 
 	push_key(SDL_KEYDOWN, SDLK_LCTRL, SDL_SCANCODE_LCTRL);
 	push_key(SDL_KEYDOWN, SDLK_RALT, SDL_SCANCODE_RALT);

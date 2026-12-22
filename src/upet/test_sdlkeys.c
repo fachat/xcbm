@@ -68,7 +68,7 @@ static void test_digit_row(void) {
 				int expected = 0xff;
 				if (row == ((mode & 1) ? symbol_rows[i] : digit_rows[i]))
 					expected &= (mode & 1) ? symbol_cols[i] : digit_cols[i];
-				if ((mode & 2) && row == 8) expected &= 0xdf;
+				if ((mode & 2) && row == 8) expected &= 0xfe;
 				assert(key_read_cols(row) == expected);
 			}
 			key_irq(0);
@@ -89,11 +89,11 @@ static void test_digit_row(void) {
 	assert(key_read_cols(8) == 0xff);
 	push_key(SDL_KEYDOWN, SDLK_LCTRL, SDL_SCANCODE_LCTRL, 0);
 	pump();
-	assert(key_read_cols(0) == 0xfe && key_read_cols(8) == 0xdf);
+	assert(key_read_cols(0) == 0xfe && key_read_cols(8) == 0xfe);
 	push_key(SDL_KEYUP, SDLK_RSHIFT, SDL_SCANCODE_RSHIFT, 0);
 	pump();
 	assert(key_read_cols(0) == 0xff && key_read_cols(6) == 0xbf);
-	assert(key_read_cols(8) == 0xdf);
+	assert(key_read_cols(8) == 0xfe);
 	lose_focus();
 
 	/* A short shifted digit tap keeps its translation until sampled. */

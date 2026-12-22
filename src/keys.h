@@ -22,3 +22,11 @@ void key_host_text_repeat(int key, int shifted, int slot);
 void key_host_cancel_repeat(int slot);
 void key_host_release_all(void);
 
+/*
+ * Boot menu digits: when the given function returns true (e.g. while the
+ * Micro-PET boot menu runs), a shifted digit from the host is sent as PET
+ * shift + digit instead of the shifted character (e.g. host Shift-8 gives
+ * PET shift + 8, not "(" or "*"), as the boot menu reads the key matrix.
+ */
+void key_set_menu_digits(int (*active)(void));
+int key_menu_digits(void);

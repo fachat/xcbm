@@ -483,3 +483,7 @@ int cpu_dis(bank_t *bank, int addr, unsigned char *stat, char *line, int maxlen)
 	return CPU_dis(line, maxlen, addr, stat, &peek);
 }
 
+/* the CPU runs in native mode (the Micro-PET boot code does, the PET ROMs don't) */
+int cpu_is_native(void) {
+	return !E;
+}

@@ -277,6 +277,8 @@ int main(int argc, char *argv[]) {
 	video_init(cpu->bus, 1000000/50);
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), 0);
 	key_init(cpu->bus);
+	// the boot menu runs in native mode: shifted digits as PET shift + digit
+	key_set_menu_digits(cpu_is_native);
 	if (io_init(cpu->bus)) return 2;
 	mon_register_cpu(cpu);
 

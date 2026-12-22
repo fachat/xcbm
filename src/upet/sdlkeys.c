@@ -48,7 +48,17 @@ void upet_sdl_text_event(const char *text) {
 	const unsigned char *p = (const unsigned char *)text;
 	int shifted = (ctrl_left || ctrl_right) && !(alt_left || alt_right);
 	int repeat_slot = repeat_text_slot;
+	int digit_slot = last_key;
 	repeat_text_slot = -1;
+	if (repeat_slot < 0 && digit_slot >= 30 && digit_slot <= 39 &&
+	    (shift_left || shift_right) && key_menu_digits()) {
+		/* boot menu: Shift with a digit key is PET shift + digit,
+		   whatever character the host layout makes of it */
+		key_host_text("1234567890"[digit_slot - 30], 1);
+		pending_key[digit_slot] = 0;
+		last_key = -1;
+		return;
+	}
 	if (repeat_slot < 0) {
 		if (last_key >= 0) pending_key[last_key] = 0;
 		last_key = -1;

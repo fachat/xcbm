@@ -202,6 +202,8 @@ int main(int argc, char *argv[])
 	}
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	
+	// the boot menu runs in native mode: shifted digits as PET shift + digit
+	key_set_menu_digits(cpu_is_native);
 	if (have_display) {
 		graphlib_set_key_callback(upet_sdl_key_event);
 		graphlib_set_text_callback(upet_sdl_text_event);

@@ -98,9 +98,11 @@ static void update_matrix(void) {
 			for (j = 0; j < k->cnt; j++)
 				prb[k->k[j].row] &= k->k[j].col;
 	}
+	/* shifted digits use the left shift key: the boot menu takes the
+	   right shift key as a hint for another keyboard type */
 	if (shifted)
-		for (j = 0; j < host_shift_right.cnt; j++)
-			prb[host_shift_right.k[j].row] &= host_shift_right.k[j].col;
+		for (j = 0; j < host_shift_left.cnt; j++)
+			prb[host_shift_left.k[j].row] &= host_shift_left.k[j].col;
 }
 
 void key_host_event(int slot, int key, int pressed) {
@@ -254,6 +256,34 @@ static int terminal_next(void) {
 void key_exit(void);
 void key_irq(scnt);
 
+static int (*menu_digits)(void);
+
+void key_set_menu_digits(int (*active)(void)) {
+	menu_digits = active;
+}
+
+int key_menu_digits(void) {
+	return menu_digits && menu_digits();
+}
+
+/*
+ * Terminal input only gives characters: map the shifted digits of the
+ * US and German layouts for the boot menu options 1, 2, 4, 6 and 8
+ * (they do not overlap there) to PET shift + digit.
+ */
+static keytab *menu_digit_key(int key) {
+	static const char sym[] = "!@\"$^&*(";
+	static const char dig[] = "12244668";
+	static keytab k;
+	const char *p;
+	int j;
+	if (key <= 0 || key >= 128 || !(p = strchr(sym, key))) return NULL;
+	k = ktab[(int) dig[p - sym]];
+	for (j = 0; j < host_shift_left.cnt && k.cnt < 4; j++)
+		k.k[k.cnt++] = host_shift_left.k[j];
+	return &k;
+}
+
 
 uchar key_read_cols(uchar row) {
 	return prb[row];
@@ -275,6 +305,10 @@ void key_irq(scnt adr) {
 		if(key<128) {
 			// standard chars 0-127
 			k=&ktab[key];
+			if (key_menu_digits()) {
+				keytab *m = menu_digit_key(key);
+				if (m) k = m;
+			}
 		} else 
 		if(key>255) {
 			// evaluate extended char table

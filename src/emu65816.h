@@ -47,3 +47,5 @@ void cpu_set_clock_12m5(int flag);
 void cpu_set_force_bank0(int flag);
 int cpu_get_force_bank0(void);
 
+/* the CPU runs in native mode */
+int cpu_is_native(void);

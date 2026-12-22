@@ -19,6 +19,12 @@ Delete map to their PET equivalents, and Escape or End maps to STOP.
 Printable ASCII comes from SDL text input and follows the host keyboard layout;
 non-ASCII characters are not supported. Ctrl with a digit selects a shifted
 PET digit when the host does not supply text; Ctrl also shifts committed text.
+Shifted digits always use the PET left Shift key.
+In the Micro-PET boot menu (while the CPU runs in native mode), Shift with a
+digit key is sent as PET left Shift plus that digit, whatever character the host
+layout gives (e.g. Shift-8 selects BASIC 4 with the alternate settings, not
+"(" or "*"). On the terminal, the shifted digits of the US and German layouts
+for the menu options 1, 2, 4, 6 and 8 are mapped the same way.
 The existing terminal keyboard input remains available.
 SDL host auto-repeat stops when the key is released. Terminal input does not
 report releases, so long repeat bursts are coalesced when they outpace the

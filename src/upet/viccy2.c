@@ -17,13 +17,57 @@ static uchar *vram;
 static graphlib_pixel_t *pixbuf;
 static graphlib_pixel_t headless_pixels[GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT];
 static int have_display;
-static uchar regs[96], palette[32], sprites[32], sprite_colours[8];
+static uchar regs[96], palette[32], sprite_colours[8];
+/*
+ * Sprite positions are kept in VGA pixels / rasterlines. As in the FPGA
+ * (Sprite.vhd), the mode at the time of the register access decides whether
+ * a register counts single or double pixels, so a later mode change does not
+ * move the sprite.
+ */
+static unsigned int sprite_x[8], sprite_y[8];
+static uchar sprite_ctrl[8];
+/* R1 in 80 column units, whatever the current mode is (slots_per_line) */
+static unsigned int slots_per_line;
 static uchar alternate[5];
 static uchar index_reg, control, charset;
 static unsigned int rline, current_line, frame, line_fraction, raster_match, split_line;
 static int split, irq_state;
+static int cpld;		/* see below */
 /* Character position advances independently of changes to the vertical pixel scale. */
 static int display_started, display_row, display_line, display_phase;
+/* odd rasterline of a line pair: not displayed when interlace is off */
+static int rline_odd;
+
+/*
+ * Position of the 720 pixel wide visible area, as measured with a simulation
+ * of the FPGA sources. x is the column of the visible area, y the rasterline
+ * counter (R30/31), which starts at 0 above the visible area:
+ *   display window: x = R38 * 8 - 33,  y = R39 + 1
+ *   sprites:        x = xpos - 39 (fine mode: -40),
+ *                   y = ypos + 2, where bit 0 of ypos is replaced by R39 bit 0
+ */
+#define WINDOW_X	(-33)
+#define SPRITE_X	(-39)
+#define SPRITE_X_FINE	(-40)
+
+/* rasterlines per frame, incl. vertical blanking */
+static unsigned int total_lines(void) {
+	if (cpld) return 480;
+	return (regs[8] & 0x40) ? 525 : 625;
+}
+
+static unsigned int visible_lines(void) {
+	return (regs[8] & 0x40) ? 480 : 576;
+}
+
+/* number of rasterlines counted before the first visible one */
+static unsigned int first_visible_line(void) {
+	return (regs[8] & 0x40) ? 44 : 18;
+}
+
+static int is_80col(void) {
+	return (regs[8] & 0x80) || (control & 2);
+}
 
 /* RGB332 approximations of the VDC reset palette. */
 static const uchar default_palette[16] = {
@@ -43,7 +87,6 @@ static const uchar default_palette[16] = {
  * In hires mode: b2-7 = A10-A15 of the hires data.
  * This is mapped onto the Viccy registers used by render_line().
  */
-static int cpld;
 static uchar cpld_ctrl, cpld_r9 = 7, cpld_r12;
 
 static void cpld_apply(void) {
@@ -52,7 +95,7 @@ static void cpld_apply(void) {
 
 	control = (cpld_ctrl & 0x02) | (cpld_ctrl & 0x80);
 	memset(regs, 0, 64);
-	regs[1] = 40;			/* doubled by control bit 1 for 80 columns */
+	slots_per_line = 80;		/* 40 or 80 columns by control bit 1 */
 	regs[6] = 25;
 	regs[8] = 0x40 | ((cpld_ctrl & 0x08) ? 3 : ((cpld_ctrl & 0x10) ? 2 : 0));
 	regs[9] = cpld_r9 & 15;
@@ -62,7 +105,6 @@ static void cpld_apply(void) {
 	regs[26] = 0xf0;
 	regs[28] = (cpld_r12 & 0xc0) >> 1;
 	regs[32] = 0x90 | (hires ? 0x02 : 0);
-	regs[38] = 8;
 	regs[39] = 40;			/* centre 400 lines in 480 */
 	base = hires ? ((cpld_r12 & 0xfc) << 8) : 0x8000 + ((cpld_r12 & 0x3c) << 8);
 	regs[12] = base >> 8;
@@ -104,18 +146,20 @@ static uchar colour(unsigned int number, int alt) {
 }
 
 static void render_sprites(unsigned int y, uchar *dest, const uchar *foreground,
-			   const uchar *border, int xscale, int yscale) {
+			   const uchar *border) {
 	uchar occupied[GRAPHLIB_WIDTH] = {0};
 	int sprite;
 	for (sprite = 0; sprite < 8; sprite++) {
-		uchar *s = &sprites[sprite * 4];
-		int flags = s[3], fine = flags & 0x40;
-		int xs = fine ? 1 : xscale, ys = fine ? 1 : yscale;
+		int flags = sprite_ctrl[sprite], fine = flags & 0x40;
+		/* Only the position depends on 80 columns / double resolution. A sprite
+		   pixel is always two rasterlines high, and two pixels wide if not fine. */
+		int xs = fine ? 1 : 2, ys = 2;
 		int x0, y0, row, x;
 		unsigned int data, pointer;
 		if (!(flags & 1)) continue;
-		x0 = (s[0] | ((s[2] & 3) << 8)) * xs;
-		y0 = (s[1] | ((s[2] & 0x30) << 4)) * ys;
+		x0 = fine ? (int)sprite_x[sprite] + SPRITE_X_FINE
+			  : (int)(sprite_x[sprite] & ~1u) + SPRITE_X;
+		y0 = ((sprite_y[sprite] & ~1u) | (regs[39] & 1)) + 2;
 		if (flags & 2) xs *= 2;
 		if (flags & 4) ys *= 2;
 		row = ((int)y - y0) / ys;
@@ -168,13 +212,12 @@ static void capture_text_row(unsigned int base, int columns, int origin) {
 
 static void render_line(unsigned int y) {
 	int x, col, row, line, sx, sy;
-	int xscale = ((regs[8] & 0x80) || (control & 2)) ? 1 : 2;
-	int yscale = (regs[8] & 3) == 3 ? 1 : 2;
-	int columns = regs[1] * (((regs[32] & 0x80) && xscale == 1) ? 2 : 1);
+	int xscale = is_80col() ? 1 : 2;
+	int yscale = (regs[8] & 1) ? 1 : 2;
+	int columns = slots_per_line / xscale;
 	int height = (regs[9] & 15) + 1;
-	/* Centre the reset 640-pixel display within the framebuffer. */
-	int left = (regs[38] & 0x7f) * 8 - 24;
-	int top = regs[39];
+	int left = cpld ? 40 : (regs[38] & 0x7f) * 8 + WINDOW_X;
+	int top = cpld ? regs[39] : regs[39] + 1;
 	int screen_width = columns * 8 * xscale;
 	int screen_height = regs[6] * height * yscale;
 	int mode = regs[32] & 7;
@@ -182,14 +225,18 @@ static void render_line(unsigned int y) {
 	unsigned int base = address(&regs[12]), attrbase = address(&regs[20]);
 	int video_row_origin = 0, attr_row_origin = 0;
 	uchar hscroll = regs[25];
-	unsigned int lines = (regs[8] & 0x40) ? 480 : 576;
-	uchar *dest = pixbuf + ((y + 8) % lines) * GRAPHLIB_WIDTH;
+	/* Lines outside the visible area only advance the counters. */
+	int screeny = cpld ? (int)((y + 8) % 480) : (int)y - (int)first_visible_line();
+	int visible = screeny >= 0 && screeny < (int)visible_lines();
+	uchar *dest = visible ? pixbuf + screeny * GRAPHLIB_WIDTH : NULL;
 	uchar foreground[GRAPHLIB_WIDTH] = {0};
 	uchar border[GRAPHLIB_WIDTH];
 
 	if (y == 0) display_started = 0;
+	else rline_odd = !rline_odd;
 	if ((int)y == top) {
 		display_started = 1;
+		rline_odd = 0;
 		display_row = display_line = display_phase = 0;
 	}
 	if (display_started && display_phase >= yscale) {
@@ -221,6 +268,8 @@ static void render_line(unsigned int y) {
 	    display_row < regs[6] && display_row < VICCY2_TEXT_ROWS)
 		capture_text_row(base, columns, video_row_origin);
 
+	if (!visible) goto next_line;
+
 	memset(border, 1, sizeof(border));
 	memset(dest, colour(regs[34], altpal), GRAPHLIB_WIDTH);
 	sy = (display_row * height + display_line) * yscale + display_phase;
@@ -243,8 +292,9 @@ static void render_line(unsigned int y) {
 			    ((hscroll & 0x10) && (sx < 8 * xscale ||
 			     sx >= screen_width - 8 * xscale)) ||
 			    ((regs[24] & 0x10) &&
-			     (sy < (height > 8 ? 8 : 4) * yscale ||
-			      sy >= screen_height - (height > 8 ? 8 : 4) * yscale)))
+			     /* the vertical border covers a whole character row */
+			     (sy < height * yscale ||
+			      sy >= screen_height - height * yscale)))
 				continue;
 			border[x] = 0;
 			sx = sx / xscale - (hscroll & 15);
@@ -296,9 +346,7 @@ static void render_line(unsigned int y) {
 				reverse = !reverse;
 			if (regs[24] & 0x40) reverse = !reverse;
 			if (reverse) bits ^= 0xff;
-			if ((regs[8] & 3) < 2 && display_phase) {
-				dest[x] = 0;
-			} else if (mc) {
+			if (mc) {
 				bit = pixel < (regs[22] & 15) ?
 					(bits >> (6 - (pixel & ~1))) & 3 : 0;
 				if (bit == 1) bg = regs[33] & 15;
@@ -314,7 +362,12 @@ static void render_line(unsigned int y) {
 		}
 	}
 	if (vram && !(control & 0x80))
-		render_sprites(y, dest, foreground, border, xscale, yscale);
+		render_sprites(y, dest, foreground, border);
+	/* Without interlace, every second rasterline stays dark, including the
+	   border and the sprites. */
+	if (!(regs[8] & 2) && rline_odd)
+		memset(dest, 0, GRAPHLIB_WIDTH);
+next_line:
 	if (display_started && ++display_phase >= yscale) {
 		display_phase = 0;
 		if (++display_line >= height) {
@@ -329,12 +382,20 @@ unsigned int viccy2_frame_rate(void) {
 	return (regs[8] & 0x40) ? 60 : 50;
 }
 
+/*
+ * Without interlace (TV mode always counts as interlaced), bit 0 of the raster
+ * match value is ignored, and the match is on the odd line of the line pair.
+ */
+static unsigned int raster_match_line(void) {
+	return (regs[8] & 0x22) ? raster_match : raster_match | 1;
+}
+
 static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
-	unsigned int lines = (regs[8] & 0x40) ? 480 : 576;
+	unsigned int lines = total_lines();
 	unsigned int rate = viccy2_frame_rate();
 	(void)current;
 	current_line = rline;
-	if (rline == raster_match) {
+	if (rline == raster_match_line()) {
 		regs[36] |= 1;
 		split = 1;
 		split_line = rline;
@@ -350,9 +411,10 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 			memset(text_cells, 0x20, sizeof(text_cells));
 		}
 		if (have_display) {
-			if (lines < GRAPHLIB_HEIGHT)
-				memset(pixbuf + lines * GRAPHLIB_WIDTH, 0,
-				       (GRAPHLIB_HEIGHT - lines) * GRAPHLIB_WIDTH);
+			unsigned int shown = visible_lines();
+			if (shown < GRAPHLIB_HEIGHT)
+				memset(pixbuf + shown * GRAPHLIB_WIDTH, 0,
+				       (GRAPHLIB_HEIGHT - shown) * GRAPHLIB_WIDTH);
 			/* The 65816 core does not provide a way to return from CPU_run. */
 			if (graphlib_poll_events())
 				exit(EXIT_SUCCESS);
@@ -376,20 +438,23 @@ static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
 void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	memset(regs, 0, sizeof(regs));
 	memset(alternate, 0, sizeof(alternate));
-	memset(sprites, 0, sizeof(sprites));
+	memset(sprite_x, 0, sizeof(sprite_x));
+	memset(sprite_y, 0, sizeof(sprite_y));
+	memset(sprite_ctrl, 0, sizeof(sprite_ctrl));
 	memset(sprite_colours, 0, sizeof(sprite_colours));
 	memcpy(palette, default_palette, 16);
 	memcpy(palette + 16, default_palette, 16);
-	regs[1] = 40; regs[6] = 25; regs[9] = 7;
+	slots_per_line = 80; regs[6] = 25; regs[9] = 7;
 	regs[10] = 0x20; regs[11] = 8;
 	regs[12] = 0x80; regs[14] = 0x80;
 	regs[22] = 8; regs[23] = 7; regs[26] = 0xf0;
-	regs[32] = 0x90; regs[38] = 8; regs[39] = 80;
+	regs[32] = 0x90; regs[38] = 9; regs[39] = 80;
 	regs[42] = 0x97;
 	index_reg = control = charset = 0;
 	rline = current_line = frame = line_fraction = raster_match = split_line = 0;
 	split = irq_state = 0;
 	display_started = display_row = display_line = display_phase = 0;
+	rline_odd = 0;
 	memset(text_cells, 0x20, sizeof(text_cells));
 	if (cpld) cpld_apply();
 	vram = memory;
@@ -403,7 +468,7 @@ static uchar *register_ptr(unsigned int n) {
 	if (n >= 96) return NULL;
 	if (n >= 64) {
 		if (regs[63] == 0) return &palette[n - 64];
-		if (regs[63] == 4) return &sprites[n - 64];
+		if (regs[63] == 4 && (n & 3) == 3) return &sprite_ctrl[(n - 64) / 4];
 		if (regs[63] == 6 && n < 72) return &sprite_colours[n - 64];
 		return NULL;
 	}
@@ -413,27 +478,100 @@ static uchar *register_ptr(unsigned int n) {
 	return &regs[n];
 }
 
+/* R1 counts 40 column characters in compatibility or 40 column mode */
+static int r1_is_doubled(void) {
+	return (regs[32] & 0x80) || !is_80col();
+}
+
+static int is_sprite_position(unsigned int n) {
+	return n >= 64 && n < 96 && regs[63] == 4 && (n & 3) != 3;
+}
+
+/* sprite position registers count double pixels / rasterlines? */
+static int sprite_x_shift(int sprite) {
+	return (is_80col() || (sprite_ctrl[sprite] & 0x40)) ? 0 : 1;
+}
+
+static int sprite_y_shift(int sprite) {
+	return ((regs[8] & 3) == 3 || (sprite_ctrl[sprite] & 0x40)) ? 0 : 1;
+}
+
+static void write_sprite_position(unsigned int n, uchar value) {
+	int sprite = (n - 64) / 4;
+	int xs = sprite_x_shift(sprite), ys = sprite_y_shift(sprite);
+	unsigned int *x = &sprite_x[sprite], *y = &sprite_y[sprite];
+	unsigned int low;
+
+	switch (n & 3) {
+	case 0:
+		low = 0xff << xs | xs;		/* bit 0 is cleared if doubled */
+		*x = (*x & ~low & 0x3ff) | value << xs;
+		break;
+	case 1:
+		low = 0xff << ys | ys;
+		*y = (*y & ~low & 0x3ff) | value << ys;
+		break;
+	case 2:
+		low = xs ? 0x200 : 0x300;
+		*x = (*x & ~low) | ((unsigned int)value << (8 + xs) & low);
+		low = ys ? 0x200 : 0x300;
+		*y = (*y & ~low) | ((unsigned int)value << (4 + ys) & low);
+		break;
+	}
+}
+
+static uchar read_sprite_position(unsigned int n) {
+	int sprite = (n - 64) / 4;
+	unsigned int x = sprite_x[sprite] >> sprite_x_shift(sprite);
+	unsigned int y = sprite_y[sprite] >> sprite_y_shift(sprite);
+
+	switch (n & 3) {
+	case 0: return x & 0xff;
+	case 1: return y & 0xff;
+	default: return (x >> 8 & 3) | (y >> 4 & 0x30);
+	}
+}
+
 static void write_register(unsigned int n, uchar value) {
 	uchar *p = register_ptr(n);
+	if (is_sprite_position(n)) { write_sprite_position(n, value); return; }
 	if (!p) return;
+	if (n == 1) {
+		slots_per_line = r1_is_doubled() ? (value & 0x3f) * 2 : value & 0x7f;
+		return;
+	}
 	if (n == 30) { raster_match = (raster_match & 0x300) | value; return; }
 	if (n == 31) { raster_match = (raster_match & 0xff) | ((value & 3) << 8); return; }
 	if (n == 36) { regs[36] &= ~value; update_irq(); return; }
 	if (n == 8 && (regs[32] & 0x80)) value = (value & 15) | (*p & 0xf0);
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) value ^= 0x80;
+	if (n == 9 && (regs[32] & 0x80)) {
+		/* compatibility mode: up to 9 lines per character, and set the
+		   vertical position to match the character height */
+		regs[39] = (value & 8) ? 60 : 80;
+		value = (value & 8) ? 8 : value & 7;
+	}
 	*p = value;
 	if (n == 35) update_irq();
 }
 
+static int in_vsync(void) {
+	if (cpld) return current_line < 4;
+	return (regs[8] & 0x40) ? current_line >= 8 && current_line < 14
+				: current_line >= 599 && current_line < 604;
+}
+
 static scnt read_register(unsigned int n) {
 	uchar *p = register_ptr(n);
+	if (is_sprite_position(n)) return read_sprite_position(n);
+	if (n == 1) return r1_is_doubled() ? slots_per_line >> 1 : slots_per_line;
 	if (n == 30) return current_line & 0xff;
 	if (n == 31) return (current_line >> 8) & 3;
 	if (n == 36) return regs[36] | ((regs[35] & regs[36] & 15) ? 0x80 : 0);
 	if (n == 37) {
 		CLOCK now = v2_alarm.context->clk;
 		return (v2_alarm.clk > now && v2_alarm.clk - now <= 4 ? 0x40 : 0) |
-		       (current_line < 4 ? 0x20 : 0);
+		       (in_vsync() ? 0x20 : 0);
 	}
 	if (!p) return 0xff;
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) return *p ^ 0x80;

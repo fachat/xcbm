@@ -54,17 +54,22 @@ void spi_ipl(uchar *v) { (void)v; }
 graphlib_pixel_t *graphlib_get_framebuffer(void) { return pixels; }
 void graphlib_update(void) {
 	static const uchar expected[] = {0, 0, 0xff, 0xff, 0, 0, 0x49, 0x49};
-	const uchar *cell = pixels + 217 * GRAPHLIB_WIDTH + 48 + 43 * 8;
+	const uchar *cell = pixels + 192 * GRAPHLIB_WIDTH + 39 + 43 * 8;
 	display_frames++;
 	if ((frame_irq_mask & 7) == 7) scroll_frames++;
 	else if ((frame_irq_mask & 6) == 6) scroll_incomplete++;
 	if ((frame_irq_mask & 24) == 24) row50_frames++;
 	if ((frame_irq_mask & 24) == 24) {
-		int x, y, matches = 1;
-		for (y = 0; y < 8; y++) {
-			const uchar *row = pixels + (329 + y + 8) * GRAPHLIB_WIDTH + 48 + 13 * 8;
-			for (x = 0; x < 8; x++)
-				if (row[x] != (x == y ? 0x5c : 0)) matches = 0;
+		/* The start of the glyph in 50 row mode depends on the IRQ latency:
+		   look for its first five pixel rows, each one rasterline high. */
+		int x, y, line, matches = 0;
+		for (line = 309; line < 320 && !matches; line++) {
+			matches = 1;
+			for (y = 0; y < 5; y++) {
+				const uchar *row = pixels + (line + y) * GRAPHLIB_WIDTH + 39 + 13 * 8;
+				for (x = 0; x < 8; x++)
+					if (row[x] != (x == y ? 0x5c : 0)) matches = 0;
+			}
 		}
 		row50_glyph_frames += matches;
 	}
@@ -87,7 +92,8 @@ void io_wr(scnt addr, scnt value) {
 				viccy2_wr(0, 31);
 				line |= viccy2_rd(1) << 8;
 				viccy2_wr(0, selected);
-				if (line == 2) frame_irq_mask |= 1;
+				/* set to 2, but comes on the odd line without interlace */
+				if (line == 3) frame_irq_mask |= 1;
 				if (line == 117) frame_irq_mask |= 2;
 				if (line == 135) frame_irq_mask |= 4;
 				if (line == 327) frame_irq_mask |= 8;
@@ -174,7 +180,7 @@ int main(int argc, char **argv) {
 		ctrl_wr(3, 0);
 	}
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), 1);
-	alarm_init(&stop_alarm, "stop", &cpu->bus->actx, stop_cb, NULL);
+	alarm_init(&stop_alarm, "stop", &cpu->bus->actx, stop_cb, 0, NULL);
 	set_alarm_clock(&stop_alarm, 4000000);
 	flog = stderr;
 	if (!setjmp(finished)) cpu_run();

@@ -35,8 +35,12 @@ static void put(int reg, int value) {
 	viccy2_wr(1, value);
 }
 
-/* r38=3, r39=0 put the display origin at x=0, y=8 */
-#define AT(i) pixels[8 * GRAPHLIB_WIDTH + (i)]
+/* r38=5, r39=25 put the display origin at x=7, y=8 (rasterline 26) */
+#define ORIGIN_X 7
+#define ORIGIN_Y 8
+#define ORIGIN_LINE 26
+#define PIXEL(x, y) pixels[(y) * GRAPHLIB_WIDTH + (x)]
+#define AT(i) pixels[ORIGIN_Y * GRAPHLIB_WIDTH + ORIGIN_X + (i)]
 
 static int get(int reg) {
 	viccy2_wr(0, reg);
@@ -55,7 +59,7 @@ static void setup(alarm_context_t *ctx) {
 	alarm_context_init(ctx, "test");
 	viccy2_init(ctx, memory, 1);
 	put(32, 0x10);
-	put(8, 0x83);
+	put(8, 0x83);		/* 80 columns: r1 is not doubled */
 	put(1, 1);
 	put(6, 1);
 	put(9, 0);
@@ -70,8 +74,8 @@ static void setup(alarm_context_t *ctx) {
 	put(28, 0xe0);
 	put(33, 0x43);
 	put(34, 5);
-	put(38, 3);
-	put(39, 0);
+	put(38, 5);
+	put(39, 25);
 	for (i = 0; i < 16; i++) put(64 + i, 0x10 + i);
 	memory[0x8000] = 1;
 	memory[0xe010] = 0x80;
@@ -135,13 +139,15 @@ static void test_text_modes(void) {
 	assert(AT(2) == 0x13 && AT(3) == 0x13);
 	assert(AT(4) == 0x14 && AT(5) == 0x14);
 	assert(AT(6) == 0x16 && AT(7) == 0x16);
-	put(8, 3);
+	put(8, 3);		/* 40 columns now, and half a column in r1 */
+	put(1, 1);
 	tick(&ctx);
 	assert(AT(2) == 0x12 && AT(3) == 0x12);
 	assert(AT(4) == 0x13 && AT(7) == 0x13);
 	assert(AT(8) == 0x14 && AT(11) == 0x14);
 	assert(AT(12) == 0x16 && AT(15) == 0x16);
 	put(8, 0x83);
+	put(1, 1);
 	put(22, 5);
 	tick(&ctx);
 	assert(AT(4) == 0x14 && AT(5) == 0x12 && AT(6) == 0x12);
@@ -199,12 +205,13 @@ static void test_bitmap_and_sprite(void) {
 	put(63, 6);
 	put(64, 9);
 	put(63, 4);
-	put(64, 0); put(65, 0); put(66, 0); put(67, 1);
+	put(67, 0x41);
+	put(64, 47); put(65, 22); put(66, 0);	/* fine mode: x = 47 - 40 */
 	memory[0x97f8] = 1;
 	memory[0x8040] = 0x80;
 	tick(&ctx);
 	assert(AT(0) == 0x19 && (get(45) & 1));
-	put(67, 0x11);
+	put(67, 0x51);
 	tick(&ctx);
 	assert(AT(0) == 0x11);
 	put(46, 3);
@@ -222,7 +229,7 @@ static void test_raster_split(void) {
 	alarm_context_t ctx;
 	setup(&ctx);
 	put(6, 3);
-	put(30, 1);
+	put(30, ORIGIN_LINE + 1);
 	put(31, 0);
 	put(40, 1);
 	put(12, 0x81);
@@ -237,7 +244,8 @@ static void test_raster_split(void) {
 
 	alarm_context_init(&ctx, "headless");
 	viccy2_init(&ctx, memory, 0);
-	put(35, 1);
+	put(8, 2);		/* interlace: match on even lines, too */
+	put(35, 1);		/* raster match on line 0 */
 	advance_clock(&ctx, 1);
 	assert(irq && (get(36) & 1));
 	put(36, 1);
@@ -264,7 +272,7 @@ static void test_midframe_resolution_switch(void) {
 		memory[0xe020 + y] = 0x40;
 		memory[0xe030 + y] = 0x20;
 	}
-	for (y = 0; y < 16; y++) next_line(&ctx);
+	for (y = 0; y < ORIGIN_LINE + 16; y++) next_line(&ctx);
 	put(8, 0x83);
 	for (y = 0; y < 8; y++) next_line(&ctx);
 	put(8, 0x80);
@@ -284,7 +292,7 @@ static void test_midframe_resolution_switch(void) {
 	put(23, 1);
 	memory[0xe010] = 0x80;
 	memory[0xe011] = 0x40;
-	next_line(&ctx);
+	for (y = 0; y < ORIGIN_LINE + 1; y++) next_line(&ctx);
 	put(8, 0x83);
 	next_line(&ctx);
 	assert(AT(0) == 0x11);
@@ -297,14 +305,15 @@ static void test_raster_coordinates_and_sync(void) {
 	int i;
 	setup(&ctx);
 	put(6, 2);
-	put(39, 10);
-	put(30, 10);
+	put(39, 34);
+	put(30, 35);
 	put(35, 1);
 	memory[0x8001] = 1;
-	for (i = 0; i <= 10; i++) next_line(&ctx);
-	assert(irq && get(30) == 10 && get(31) == 0);
-	assert(pixels[18 * GRAPHLIB_WIDTH] == 0x11);
-	assert(pixels[10 * GRAPHLIB_WIDTH] == 0x15);
+	for (i = 0; i <= 35; i++) next_line(&ctx);
+	assert(irq && get(30) == 35 && get(31) == 0);
+	/* rasterline 35 is the first of the display, and line 35 - 18 on screen */
+	assert(PIXEL(ORIGIN_X, 17) == 0x11);
+	assert(PIXEL(ORIGIN_X, 16) == 0x15);
 	put(26, 0x62);
 	advance_clock(&ctx, ctx.next_alarm->clk - ctx.clk - 5);
 	assert(!(get(37) & 0x40));
@@ -312,7 +321,7 @@ static void test_raster_coordinates_and_sync(void) {
 	assert(get(37) & 0x40);
 	next_line(&ctx);
 	assert(!(get(37) & 0x40));
-	assert(pixels[19 * GRAPHLIB_WIDTH] == 0x16);
+	assert(PIXEL(ORIGIN_X, 18) == 0x16);
 }
 
 static void test_split_match_latched(void) {
@@ -320,14 +329,14 @@ static void test_split_match_latched(void) {
 	int i;
 	setup(&ctx);
 	put(6, 20);
-	put(30, 10);
+	put(30, ORIGIN_LINE + 10);
 	put(40, 1);
 	put(12, 0x81);
 	put(13, 0);
 	put(40, 0x80);
 	memory[0x8101] = 1;
-	for (i = 0; i <= 10; i++) next_line(&ctx);
-	put(30, 30);
+	for (i = 0; i <= ORIGIN_LINE + 10; i++) next_line(&ctx);
+	put(30, ORIGIN_LINE + 30);
 	next_line(&ctx);
 	assert(AT(11 * GRAPHLIB_WIDTH) == 0x11);
 }
@@ -344,7 +353,7 @@ static void text_cb(const uchar *cells) {
 
 static void run_frame(alarm_context_t *ctx) {
 	int n = text_frames, i;
-	for (i = 0; i < 600 && text_frames == n; i++) next_line(ctx);
+	for (i = 0; i < 700 && text_frames == n; i++) next_line(ctx);
 	assert(text_frames == n + 1);
 }
 
@@ -382,11 +391,12 @@ static void test_defaults(void) {
 	alarm_context_init(&ctx, "defaults");
 	viccy2_init(&ctx, memory, 1);
 	put(34, 5);
+	put(8, 2);		/* interlace: no dark lines */
 	put(5, 0);
 	assert(get(1) == 40);
 	tick(&ctx);
 	tick(&ctx);
-	/* default 40x25 text display is centred; border colour 5 is outside */
+	/* position of the default 40x25 text display as on the real machine */
 	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
 		for (x = 0; x < GRAPHLIB_WIDTH; x++)
 			if (pixels[y * GRAPHLIB_WIDTH + x] != pixels[0]) {
@@ -394,10 +404,192 @@ static void test_defaults(void) {
 				if (first_y < 0) first_y = y;
 				last_x = x; last_y = y;
 			}
-	assert(first_x > 0 && first_y > 0);
-	assert(abs(first_x - (GRAPHLIB_WIDTH - 1 - last_x)) <= 1);
-	assert(abs(first_y - (GRAPHLIB_HEIGHT - 1 - last_y)) <= 1);
+	assert(first_x == 39 && last_x == 39 + 639);
+	assert(first_y == 63 && last_y == 63 + 399);
 }
+
+#ifndef VICCY2_USE_SDL
+/*
+ * The setup of software/utilities/geoex.bas. The expected positions are from a
+ * simulation of the FPGA sources (Video entity in VideoColorVGA.vhd).
+ */
+static void geoex(alarm_context_t *ctx) {
+	static const uchar init[] = {
+		0, 40, 0, 0, 0, 0, 25, 0,  0, 7, 32, 7, 144, 0, 16, 0,
+		0, 0, 0, 0, 208, 0, 9, 15,  0, 0, 80, 0, 0, 7, 0, 0,
+		20, 15, 5, 0, 127, 0, 9, 79,  0, 0
+	};
+	static const uchar sprite[7][3] = {
+		{27, 28, 0}, {91, 28, 1}, {27, 228, 0}, {91, 228, 1},
+		{186, 1, 0}, {15, 130, 0}, {186, 0, 16}
+	};
+	int i;
+	memset(memory, 0, sizeof(memory));
+	memset(pixels, 0, GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT * sizeof(*pixels));
+	alarm_context_init(ctx, "geoex");
+	viccy2_init(ctx, memory, 1);
+	memset(memory + 0xd000, 0x2f, 0x2000);	/* white on dark blue */
+	memset(memory + 0x9400, 0xff, 63);
+	memset(memory + 0x97f8, 80, 8);
+	for (i = 0; i < 32; i++) put(64 + i, 0x10 + i);
+	put(32, 20);
+	for (i = 0; i < (int)sizeof(init); i++) put(i, init[i]);
+	put(42, 0x97);
+	put(63, 4);
+	for (i = 0; i < 7; i++) {
+		put(64 + i * 4, sprite[i][0]);
+		put(65 + i * 4, sprite[i][1]);
+		put(66 + i * 4, sprite[i][2]);
+		put(67 + i * 4, 0x21);
+	}
+	put(63, 6);
+	for (i = 0; i < 7; i++) put(64 + i, 8 + i);
+	put(63, 4);
+}
+
+static void check_box(int colour, int x0, int x1, int y0, int y1) {
+	int x, y, fx = GRAPHLIB_WIDTH, lx = -1, fy = GRAPHLIB_HEIGHT, ly = -1;
+	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
+		for (x = 0; x < GRAPHLIB_WIDTH; x++)
+			if (PIXEL(x, y) == colour) {
+				if (x < fx) fx = x;
+				if (x > lx) lx = x;
+				if (y < fy) fy = y;
+				if (y > ly) ly = y;
+			}
+	if (fx != x0 || lx != x1 || fy != y0 || ly != y1)
+		fprintf(stderr, "colour %02x: x %d-%d y %d-%d\n", colour, fx, lx, fy, ly);
+	assert(fx == x0 && lx == x1 && fy == y0 && ly == y1);
+}
+
+static void frames(alarm_context_t *ctx, int n) {
+	n += updates;
+	while (updates < n) next_line(ctx);
+}
+
+static void test_geoex(void) {
+	alarm_context_t ctx;
+	int x, y;
+	geoex(&ctx);
+	put(8, 2);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 62, 461);	/* display window */
+	check_box(0x18, 15, 62, 41, 82);	/* sprites centred on its corners */
+	check_box(0x19, 655, 702, 41, 82);
+	check_box(0x1a, 15, 62, 441, 482);
+	check_box(0x1b, 655, 702, 441, 482);
+	check_box(0x1c, 333, 380, 0, 28);
+	check_box(0x1d, 0, 38, 245, 286);
+	check_box(0x1e, 333, 380, 497, 538);
+
+	/* no interlace: every second line is dark, also in border and sprites */
+	put(8, 0);
+	frames(&ctx, 2);
+	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
+		for (x = 0; x < GRAPHLIB_WIDTH; x++)
+			assert((PIXEL(x, y) == 0) == (y & 1));
+	check_box(0x18, 15, 62, 42, 82);
+
+	/* 80 columns: same window with 80 characters, sprites do not move */
+	assert(get(1) == 40);
+	put(8, 0x82);
+	assert(get(1) == 80 && get(64) == 54 && get(68) == 182 && get(70) == 2);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 62, 461);
+	check_box(0x18, 15, 62, 41, 82);
+	check_box(0x19, 655, 702, 41, 82);
+	put(64, 55);			/* bit 0 only counts in fine mode */
+	frames(&ctx, 2);
+	check_box(0x18, 15, 62, 41, 82);
+	put(67, 0x61);
+	frames(&ctx, 2);
+	check_box(0x18, 15, 38, 41, 82);
+
+	/* 60 Hz */
+	put(8, 0x42);
+	assert(get(1) == 40);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 36, 435);
+	check_box(0x19, 655, 702, 15, 56);
+
+	/* a window beyond the bottom does not wrap to the top */
+	put(8, 2);
+	put(6, 40);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 62, GRAPHLIB_HEIGHT - 1);
+}
+
+/* r24 bit 4 hides the first and last character row, also with vertical scroll */
+static void test_vertical_border(void) {
+	alarm_context_t ctx;
+	geoex(&ctx);
+	put(8, 2);
+	put(24, 0x10);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 78, 445);
+	put(24, 0x13);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 78, 445);
+	put(9, 8);			/* 9 lines per character */
+	put(24, 0x15);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 80, 493);
+	put(9, 7);
+	put(8, 3);			/* double resolution */
+	put(24, 0x12);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 70, 253);
+}
+
+/* first line with the alternate palette (border colour 0x15 -> 0x25) */
+static int palette_split_line(alarm_context_t *ctx) {
+	int y;
+	frames(ctx, 2);
+	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
+		if (PIXEL(719, y) == 0x25) return y;
+	return -1;
+}
+
+/* without interlace, bit 0 of the raster match value is ignored */
+static void test_raster_match_interlace(void) {
+	alarm_context_t ctx;
+	int i;
+	geoex(&ctx);
+	put(39, 80);			/* odd rasterlines are the visible ones */
+	put(31, 1);			/* rasterline 336 is line 318 on screen */
+	put(40, 0x10);
+	for (i = 0; i < 2; i++) {
+		put(30, 80 + i);
+		put(8, 0);
+		assert(palette_split_line(&ctx) == 319);
+		put(8, 2);
+		assert(palette_split_line(&ctx) == 318 + i);
+	}
+	/* the interrupt comes on the odd line, too */
+	put(8, 0);
+	put(30, 80);
+	frames(&ctx, 1);
+	put(36, 1);
+	put(35, 1);
+	while (!irq) next_line(&ctx);
+	assert(get(30) == 81 && get(31) == 1);
+}
+
+/* writing r9 in compatibility mode sets the vertical position */
+static void test_compat_position(void) {
+	alarm_context_t ctx;
+	alarm_context_init(&ctx, "compat");
+	viccy2_init(&ctx, memory, 1);
+	put(9, 9);
+	assert(get(9) == 8 && get(39) == 60);
+	put(9, 7);
+	assert(get(9) == 7 && get(39) == 80);
+	put(32, 0x10);
+	put(39, 70);
+	put(9, 8);
+	assert(get(9) == 8 && get(39) == 70);
+}
+#endif
 
 /* -H CPLD: only R9 and R12, no colour, 640x480 60 Hz */
 static void test_cpld(void) {
@@ -440,6 +632,12 @@ int main(void) {
 	test_split_match_latched();
 	test_text_callback();
 	test_defaults();
+#ifndef VICCY2_USE_SDL
+	test_geoex();
+	test_vertical_border();
+	test_raster_match_interlace();
+	test_compat_position();
+#endif
 	test_cpld();
 #ifdef VICCY2_USE_SDL
 	graphlib_cleanup();

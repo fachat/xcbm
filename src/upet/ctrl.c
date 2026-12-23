@@ -38,7 +38,16 @@ void ctrl_set_cpld(int flag) {
 	cpu_set_clock_12m5(flag);
 }
 
-/* write control ports e800-e807 */
+/*
+ * $e800-$e807 are control ports; $e808-$e80a are the SPI interface. $e80b
+ * is the high 32k bank register, except on the old FPGA and the CPLD
+ * (LOW32KFONLY, CPLD), where it is the unused fourth SPI address.
+ */
+int ctrl_is_reg(scnt adr) {
+	return (adr & 0x08) == 0 || ((adr & 0x0f) == 0x0b && mem_has_hibank());
+}
+
+/* write control ports e800-e807, and e80b (high 32k bank) */
 void ctrl_wr(scnt adr, scnt val) {
 
 	switch (adr & 0x0f) {
@@ -76,13 +85,17 @@ void ctrl_wr(scnt adr, scnt val) {
 		mem_set_vctrl(r0_vid);
 		viccy2_set_control(r0_vid);
 		break;
+	case 11:
+		// high 32k bank: which 32k page is at $8000-$ffff (same values as $e802)
+		mem_set_hibank(val);
+		break;
 	default:
 		break;
 	}
 }
 
 
-/* read control ports e800-e807 */
+/* read control ports e800-e807, and e80b (high 32k bank) */
 scnt ctrl_rd(scnt adr) {
 
 	/* The control registers of the CPLD Micro-PET are write-only. What a
@@ -105,6 +118,8 @@ scnt ctrl_rd(scnt adr) {
 		return r4_vidblk;
 	case 7:
 		return r0_vid;
+	case 11:
+		return mem_get_hibank();
 	default:
 		return 0;
 	}

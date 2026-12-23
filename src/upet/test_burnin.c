@@ -16,6 +16,8 @@
  * SPACE regularly for programs that wait for a key. -8 attaches a host
  * directory as IEEE-488 drive 8.
  *
+ * With -U kbd (see xupet), the keys are typed on the emulated USB keyboard.
+ *
  * Both cycle counts are counted from power-on.
  *
  * Exit status: 0 if the screen shows no "BAD" and contains at least one
@@ -53,6 +55,8 @@
 #include "keys.h"
 #include "viccy2.h"
 #include "upetemu.h"
+#include "usbdev.h"
+#include "usbinput.h"
 
 int upet_hardware_option(const char *list);
 void upet_rtc_set_clock(void);
@@ -176,6 +180,11 @@ static void key_cb(alarm_t *alarm, CLOCK now) {
 		keys = run_keys;
 		run_keys = "";
 	}
+	if (*keys && usb_input_char(*keys == '|' ? 13 : *keys)) {
+		keys++;
+		set_alarm_clock_plus(alarm, 100000);
+		return;
+	}
 	if (*keys == '|') {
 		key_host_event(0, 13, 1);
 		return_down = 1;
@@ -249,6 +258,7 @@ int main(int argc, char *argv[]) {
 	vdrive_init();
 	label_init();
 	spi_init();
+	usb_init();
 	mem_init();
 
 	config_register(hw_pars);
@@ -269,6 +279,7 @@ int main(int argc, char *argv[]) {
 	run = strtoul(argv[optind + 2], NULL, 0);
 	if (argc - optind > 3) startaddr = strtoul(argv[optind + 3], NULL, 0);
 
+	if (usb_start()) return 2;
 	spi_start();
 	mem_start();
 
@@ -282,6 +293,7 @@ int main(int argc, char *argv[]) {
 	key_init(cpu->bus);
 	// the boot menu runs in native mode: shifted digits as PET shift + digit
 	key_set_menu_digits(cpu_is_native);
+	usb_input_init(cpu->bus, 0);
 	if (io_init(cpu->bus)) return 2;
 	mon_register_cpu(cpu);
 

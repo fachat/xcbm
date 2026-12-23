@@ -139,6 +139,101 @@ int main(void) {
 	mem_set_cpld(0);
 	mem_set_vidblk(2);
 
+	/* high 32k mapping via $e80b: same values as $e802, reset value $01
+	   (the normal memory at $8000-$ffff). CPU $1xxxx is the physical Fast
+	   RAM address, $08xxxx+ the physical Video RAM address */
+	mem_set_vctrl(0x40);		/* video window at $8000 */
+	mem_set_map(0x00);
+	assert(mem_get_hibank() == 0x01 && mem_has_hibank());
+	setbyt(0xa123, 0x81);
+	mem_set_bank(0x01);		/* low 32k = Fast RAM page 1, for checking */
+	assert(getbyt(0x2123) == 0x81);
+	mem_set_hibank(0x03);		/* Fast RAM page 3: $18000-$1ffff */
+	assert(mem_get_hibank() == 0x03);
+	setbyt(0xa123, 0x82);
+	assert(getbyt(0x1a123) == 0x82);
+	assert(getbyt(0x2123) == 0x81);	/* page 1 untouched */
+	mem_set_hibank(0x12);		/* Video RAM page 2: $090000-$097fff */
+	setbyt(0xc456, 0x83);
+	assert(vram[0x14456] == 0x83 && getbyt(0x94456) == 0x83);
+	/* the I/O page stays I/O, the rest of $exxx is the mapped page */
+	vram[0x16810] = 0x84;
+	vram[0x16900] = 0x85;
+	assert(getbyt(0xe810) == 0x00);	/* io_rd stub */
+	assert(getbyt(0xe900) == 0x85);
+	/* the video window at $8000 stays */
+	setbyt(0x8000, 0x86);
+	assert(vram[0x9000] == 0x86 && vram[0x10000] != 0x86);
+	/* write protection by CPU address */
+	mem_set_map(0x80);		/* $c000-$ffff */
+	setbyt(0xc456, 0x87);
+	assert(vram[0x14456] == 0x83);
+	mem_set_map(0x00);
+	/* CS/A bus, extended RAM (not emulated) and unused values: nothing */
+	mem_set_hibank(0x25);
+	assert(getbyt(0xa123) == 0xa1);	/* open bus */
+	mem_set_hibank(0x41);
+	setbyt(0xa123, 0x88);
+	assert(getbyt(0xa123) == 0xa1);
+	mem_set_hibank(0x01);
+	assert(getbyt(0xa123) == 0x81);
+	/* old FPGA / CPLD: no $e80b, always page $01 */
+	mem_set_hibank(0x03);
+	mem_set_no_hibank(1);
+	assert(!mem_has_hibank() && mem_get_hibank() == 0x01);
+	assert(getbyt(0xa123) == 0x81);
+	mem_set_hibank(0x03);		/* ignored for the mapping */
+	assert(getbyt(0xa123) == 0x81);
+	mem_set_no_hibank(0);
+	mem_set_hibank(0x01);
+	mem_set_bank(0x00);
+
+	/* without -H EXTRAM, banks $20-$2f mirror banks $00-$0f, and $e802 /
+	   $e80b $40-$5f select nothing */
+	{
+	uchar *xf = mem_ext_ram(0), *xv = mem_ext_ram(1);
+	assert(!mem_get_extram());
+	setbyt(0x010100, 0x91);
+	assert(getbyt(0x210100) == 0x91);
+	setbyt(0x290200, 0x92);
+	assert(getbyt(0x090200) == 0x92 && vram[0x10200] == 0x92);
+	assert(xf[0x10100] != 0x91 && xv[0x10200] != 0x92);
+	mem_set_bank(0x41);
+	assert(getbyt(0x0100) == 0x01);	/* open bus */
+	mem_set_bank(0x00);
+
+	/* -H EXTRAM: banks $20-$27 extended Fast RAM, $28-$2f extended
+	   Video RAM; banks $30 and above still mirror the lower banks */
+	mem_set_extram(1);
+	assert(mem_get_extram());
+	setbyt(0x210100, 0xa1);
+	assert(xf[0x10100] == 0xa1 && getbyt(0x010100) == 0x91);
+	setbyt(0x290200, 0xa2);
+	assert(xv[0x10200] == 0xa2 && getbyt(0x090200) == 0x92);
+	setbyt(0x27ffff, 0xa3);
+	setbyt(0x2fffff, 0xa4);
+	assert(xf[0x7ffff] == 0xa3 && xv[0x7ffff] == 0xa4);
+	assert(getbyt(0x310100) == 0x91);	/* bank $31 = bank $01 */
+	/* low 32k: $40-$4f extended Fast RAM, $50-$5f extended Video RAM */
+	mem_set_bank(0x41);		/* $208000-$20ffff */
+	setbyt(0x0100, 0xa5);
+	assert(xf[0x08100] == 0xa5 && getbyt(0x208100) == 0xa5);
+	mem_set_bank(0x52);		/* $290000-$297fff */
+	assert(getbyt(0x0200) == 0xa2);
+	mem_set_bank(0x00);
+	/* high 32k: the same values */
+	mem_set_hibank(0x43);		/* $218000-$21ffff */
+	setbyt(0xa123, 0xa6);
+	assert(xf[0x1a123] == 0xa6 && getbyt(0x21a123) == 0xa6);
+	mem_set_hibank(0x5f);		/* $2f8000-$2fffff */
+	assert(getbyt(0xffff) == 0xa4);
+	assert(getbyt(0xe810) == 0x00);	/* the I/O page stays */
+	mem_set_hibank(0x01);
+	assert(getbyt(0xa123) == 0x81);
+	mem_set_extram(0);
+	assert(getbyt(0x210100) == 0x91);
+	}
+
 	puts("upet memory tests passed");
 	return 0;
 }

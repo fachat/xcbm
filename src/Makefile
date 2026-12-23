@@ -65,6 +65,12 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/serial.o \
 		uart16550.o \
 		upet/spi.o \
+		upet/max3421e.o \
+		upet/usbdev.o \
+		upet/usbhid.o \
+		upet/usbhub.o \
+		upet/usbhost.o \
+		upet/usbinput.o \
 		pet/petkeys.o \
 		pia.o \
 		via.o \
@@ -163,6 +169,15 @@ test-spi-rtc:
 	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" upet/test_spi_rtc.c upet/spi.c && "$$tmp"
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -o "$$tmp" test_rtc.c rtc.c -Wl,--wrap=clock_gettime -Wl,--wrap=time && "$$tmp"
+
+# "host" uses a fake libusb, so no real USB device is needed
+test-usb:
+	@dir=$$(mktemp -d); trap 'rm -f "$$dir/libusb-1.0.so.0" "$$dir/test"; rmdir "$$dir"' EXIT; \
+	$(CC) $(CFLAGS) -shared -fPIC -o "$$dir/libusb-1.0.so.0" upet/test_libusb.c && \
+	$(CC) $(CFLAGS) -I. -Iupet -o "$$dir/test" upet/test_usb.c upet/max3421e.c upet/usbdev.c \
+		upet/usbhid.c upet/usbhub.c upet/usbhost.c -ldl && \
+	for t in none kbd mouse hub out int; do "$$dir/test" $$t || exit 1; done && \
+	LD_LIBRARY_PATH="$$dir" "$$dir/test" host
 
 test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

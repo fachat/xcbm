@@ -40,12 +40,12 @@ void io_wr(scnt addr, scnt val) {
 	case 0x00:
 		//logout(0, "io_wr(0) %02x to %04x", val, addr);
 
-		if ((addr & 0x08) == 0) {
+		if (ctrl_is_reg(addr)) {
 			logout(0, "to ctrl_wr(0) %02x to %04x", val, addr);
-			// e800-e807
+			// e800-e807, e80b
 			ctrl_wr(addr, val);
 		} else {
-			// e808-e80f
+			// e808-e80a (e80b on old FPGA / CPLD), e80c-e80f
 			spi_wr(addr, val);
 		}
 		break;
@@ -93,11 +93,11 @@ scnt io_rd(scnt addr) {
 
 	switch(a) {
         case 0x00:
-                if ((addr & 0x08) == 0) {
-                        // e800-e807
+                if (ctrl_is_reg(addr)) {
+                        // e800-e807, e80b
                         return ctrl_rd(addr);
                 } else {
-                        // e808-e80f
+                        // e808-e80a (e80b on old FPGA / CPLD), e80c-e80f
                         return spi_rd(addr);
                 }
                 break;
@@ -135,7 +135,7 @@ scnt io_peek(scnt addr) {
 	register uchar a = (addr & 0xf0);
 	switch(a) {
 	case 0x00:
-		return (addr & 0x08) ? spi_peek(addr) : ctrl_rd(addr);
+		return ctrl_is_reg(addr) ? ctrl_rd(addr) : spi_peek(addr);
 	case 0x80:
 	case 0x90:
 	case 0xa0:

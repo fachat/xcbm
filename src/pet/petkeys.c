@@ -289,6 +289,12 @@ uchar key_read_cols(uchar row) {
 	return prb[row];
 }
 
+static int (*char_hook)(int key);
+
+void key_set_char_hook(int (*hook)(int key)) {
+	char_hook = hook;
+}
+
 void key_irq(scnt adr) {
 
 	chtype key;
@@ -302,6 +308,9 @@ void key_irq(scnt adr) {
 
 		logout(0, "get key %d (%c)", key, key <= 255 && isprint((unsigned char)key) ? key : '.');
 
+		if (char_hook && char_hook(key)) {
+			// handled e.g. by the USB keyboard
+		} else
 		if(key<128) {
 			// standard chars 0-127
 			k=&ktab[key];
@@ -322,7 +331,7 @@ void key_irq(scnt adr) {
 	}
 
 	// Stop overrides key
-	if (stop_ack_flag()) {
+	if (stop_ack_flag() && !(char_hook && char_hook(3))) {
 		k = &stop;
 	}
 

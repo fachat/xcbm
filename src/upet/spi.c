@@ -11,6 +11,7 @@
 #include 	"mem.h"
 #include 	"sdcard.h"
 #include 	"rtc.h"
+#include 	"max3421e.h"
 
 #undef	SPI_FLASH_VERBOSE
 
@@ -87,6 +88,7 @@ void spi_ipl(uchar *iplblk) {
 /* ---------------------------------------------------------------*/
 
 #define	SPI_FLASH	1	/* flash image is this selected device */
+#define	SPI_USB		2	/* USB host controller (MAX3421E) */
 #define	SPI_SDCARD	3	/* SD card */
 #define	SPI_RTC		5	/* RTC chip */
 
@@ -97,7 +99,14 @@ void spi_wr(scnt addr, scnt val) {
 	int old_selected = selected;
 	switch (addr & 0x03) {
 	case 0:		// control register
+		max3421e_select((val & 0x07) == SPI_USB);
 		switch (val & 0x07) {
+		case SPI_USB:
+			rtc_select(0);
+			sdcard_select(0);
+			flash_deselect();
+			selected = SPI_USB;
+			break;
 		case SPI_FLASH:
 			rtc_select(0);
 			sdcard_select(0);
@@ -137,6 +146,13 @@ void spi_wr(scnt addr, scnt val) {
 		case SPI_RTC:
 			spi_last = rtc_handle(val);
 			break;
+		case SPI_USB:
+			spi_last = max3421e_handle(val);
+			break;
+		default:
+			// no device: do not keep the byte of the last device
+			spi_last = 0;
+			break;
 		}
 		break;
 	default:
@@ -163,6 +179,12 @@ scnt spi_rd(scnt addr) {
 			break;
 		case SPI_RTC:
 			spi_last = rtc_handle(0xff);
+			break;
+		case SPI_USB:
+			spi_last = max3421e_handle(0xff);
+			break;
+		default:
+			spi_last = 0;
 			break;
 		}
 		return tmp;	

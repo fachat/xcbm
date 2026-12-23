@@ -18,7 +18,7 @@
 #include 	"stop.h"
 #include 	"config.h"
 
-#define	PAGES	512
+#define	PAGES	1024	/* 4M, see UPETPAGES */
 #define	MAXLINE	200
 
 BUS		bus;
@@ -456,6 +456,7 @@ CPU *cpu_init(const char *n, int cyclespersec, int msperframe, int cmos, int add
 
 	cpu.name = n;
 	cpu.mask = addrmask;
+	cpubank.mapmask = addrmask;	/* the monitor sees the same address space */
 	cpu.bus = &bus;
 	bus.cpu = &cpu;
 

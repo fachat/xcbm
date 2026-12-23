@@ -109,6 +109,25 @@ typedef void (*graphlib_text_callback_t)(const char *text);
 void graphlib_set_text_callback(graphlib_text_callback_t cb);
 
 /**
+ * Mouse callback type.
+ *
+ * GRAPHLIB_MOUSE_MOVE:   a, b = relative movement in x and y
+ * GRAPHLIB_MOUSE_BUTTON: a = button (1 left, 2 middle, 3 right), b = pressed
+ * GRAPHLIB_MOUSE_WHEEL:  a, b = horizontal and vertical steps (up is positive)
+ */
+enum { GRAPHLIB_MOUSE_MOVE, GRAPHLIB_MOUSE_BUTTON, GRAPHLIB_MOUSE_WHEEL };
+typedef void (*graphlib_mouse_callback_t)(int type, int a, int b);
+void graphlib_set_mouse_callback(graphlib_mouse_callback_t cb);
+
+/**
+ * Capture the mouse: hide the pointer and only report relative movements,
+ * without a limit by the window or the screen.
+ *
+ * @return 0 on success, -1 if not possible.
+ */
+int graphlib_capture_mouse(int capture);
+
+/**
  * Clean up all resources and close the display window.
  *
  * After this call the framebuffer pointer obtained via

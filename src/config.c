@@ -201,12 +201,6 @@ void config_toggle_trace() {
 
 /*************************************************************************/
 
-typedef struct {
-	const char	*opts;		// one or more characters that trigger the cmd
-	int		(*cmd)(void);	// function to execute
-	const char	*desc;		// description of the command (for help)
-} cfgmode_t;
-
 int cmd_trace() {
 	config_toggle_trace();
 	return ERR;
@@ -229,6 +223,13 @@ int cmd_exit() {
 
 int cmd_help();
 
+/* additional commands of a specific emulator */
+static cfgmode_t *more_cmds = NULL;
+
+void config_register_cmds(cfgmode_t *cmds) {
+	more_cmds = cmds;
+}
+
 /* table of config options; table ends with NULL option */
 static cfgmode_t cmds[] = {
 	{ "m",		cmd_mon, 	"Enter the monitor" },
@@ -239,13 +240,18 @@ static cfgmode_t cmds[] = {
 	{ NULL }
 };
 
+/* at the end of the command table, continue with the additional commands */
+static cfgmode_t *next_table(cfgmode_t *end) {
+	return (more_cmds && end == cmds + sizeof(cmds) / sizeof(cmds[0]) - 1 && more_cmds->opts) ? more_cmds : NULL;
+}
+
 int cmd_help() {
 	cfgmode_t *p = cmds;
 
 	logout(0, "showing help for C-%c", config_get_esc_char());
 	cur_exit();
 
-	while (p->opts) {
+	while (p->opts || (p = next_table(p))) {
 		// print name
 		const char *cp = p->opts;
 		while (*cp) {
@@ -307,7 +313,7 @@ int esc_getch() {
 		newc = ERR;
 
 		cfgmode_t *p = cmds;
-		while (p->opts) {
+		while (p->opts || (p = next_table(p))) {
 			if (index(p->opts, c)) {
 				// found
 				newc = p->cmd();

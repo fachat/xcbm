@@ -43,6 +43,8 @@ void ctrl_set_cpld(int flag) { cpld_mode = flag; }
 unsigned long long cpu_get_ns(void) { return 0; }
 static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }
+static int usb_fitted = 1;
+void max3421e_set_fitted(int flag) { usb_fitted = flag; }
 void io_wr(scnt, scnt);
 scnt io_rd(scnt);
 scnt io_peek(scnt);
@@ -67,6 +69,9 @@ int main(int argc, char **argv) {
 	}
 	if (argc > 1 && !strcmp(argv[1], "one")) {
 		assert(upet_hardware_option("UART1,+UART2,-UART1") == 0);
+		assert(usb_fitted == 1);
+		assert(upet_hardware_option("-USB") == 0 && usb_fitted == 0);
+		assert(upet_hardware_option("USB") == 0 && usb_fitted == 1);
 		assert(upet_hardware_option("RTC=20240229-2359,-UART1") == 0);
 		assert(upet_hardware_option("RTC=20230229-2359") != 0);
 		assert(upet_hardware_option("RTC=20250101-0000,invalid") != 0);

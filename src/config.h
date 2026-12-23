@@ -19,6 +19,16 @@ typedef struct config_s {
 /* configure a list of config options. Last entry in pars array has lname == NULL */
 void config_register(config_t *pars);
 
+/* commands of the pause/config mode menu */
+typedef struct {
+	const char	*opts;		// one or more characters that trigger the cmd
+	int		(*cmd)(void);	// function to execute, returns a key or ERR
+	const char	*desc;		// description of the command (for help)
+} cfgmode_t;
+
+/* add commands to the menu (one table only). Last entry has opts == NULL */
+void config_register_cmds(cfgmode_t *cmds);
+
 void config_print();
 
 int config_parse(int argc, char *argv[]);

@@ -22,10 +22,27 @@
 
 static uchar fram[0x80000];	// 512k Fast RAM
 static uchar vram[0x80000];	// 512k Video RAM
+// extended RAM of the Ultra-CPU 3.0A (-H EXTRAM): the upper bytes of its
+// 16 bit wide RAM chips, in CPU banks $20-$27 and $28-$2f
+static uchar xfram[0x80000];	// 512k extended Fast RAM
+static uchar xvram[0x80000];	// 512k extended Video RAM
+static int extram;		// if set, the extended RAM is fitted
+
+/*
+ * Physical pages (4k, index into pet_info): 0-127 Fast RAM, 128-255 Video
+ * RAM, 256-383 extended Fast RAM, 384-511 extended Video RAM. pet_info has
+ * UPETPAGES entries, i.e. these 512 pages repeat for the 4M monitor bank.
+ */
+#define	PG_FRAM		0
+#define	PG_VRAM		128
+#define	PG_XFRAM	256
+#define	PG_XVRAM	384
 
 static int swap;		// if set, swap FRAM and VRAM
 static int bank;		// $e802: which 32k page is mapped into the low 32k of bank 0
 static int low32k_fonly;	// if set, only the 16 Fast RAM pages can be mapped (old FPGA)
+static int hibank = 0x01;	// $e80b: which 32k page is mapped into the upper 32k of bank 0
+static int no_hibank;		// if set, there is no $e80b (old FPGA, CPLD): always page $01
 static int vidblk;		// location of the video window in vram
 static int wprot;		// write protect bits from $e801
 static int vctrl = 0x40;	// video control (as $e807 of the FPGA)
@@ -119,23 +136,59 @@ static bank_t rambank = {
  * $00-$0f: one of the 16 32k pages of the 512k Fast RAM
  * $10-$1f: one of the 16 32k pages of the 512k Video RAM
  * $20-$3f: the CS/A bus (1M, selected via memsel) - not emulated, empty
- * $40-$ff: nothing
+ * $40-$4f: with EXTRAM, one of the 16 32k pages of the extended Fast RAM
+ * $50-$5f: with EXTRAM, one of the 16 32k pages of the extended Video RAM
+ * $40-$ff: otherwise nothing
  *
  * With the LOW32KFONLY hardware option (old FPGA), only the lower four bits
  * are used, and only Fast RAM can be mapped.
  *
  * returns -1 for an unmapped page
  */
+/* physical page for 32k page value v ($e802 / $e80b), 4k page i (0-7) */
+static int page32k(int v, int i) {
+	if (v < 0x10) {
+		return PG_FRAM + v * 8 + i;
+	}
+	if (v < 0x20) {
+		return PG_VRAM + (v & 0x0f) * 8 + i;
+	}
+	if (extram && v >= 0x40 && v < 0x50) {
+		return PG_XFRAM + (v & 0x0f) * 8 + i;
+	}
+	if (extram && v >= 0x50 && v < 0x60) {
+		return PG_XVRAM + (v & 0x0f) * 8 + i;
+	}
+	return -1;
+}
+
 static int low32k_page(int i) {
 	int lb = low32k_fonly ? (bank & 0x0f) : bank;
 
-	if (lb < 0x10) {
-		return lb * 8 + i;
-	}
-	if (lb < 0x20) {
-		return 128 + (lb & 0x0f) * 8 + i;
-	}
-	return -1;
+	return page32k(lb, i);
+}
+
+/*
+ * which physical page is mapped into CPU page 8 + i (i = 0-7, $8000-$ffff)
+ * of bank 0, as selected by the high 32k bank register $e80b. It uses the
+ * same values as $e802 (see MapperPET.vhd):
+ *
+ * $00-$0f: Fast RAM page; $01 (reset value) is the normal memory there
+ * $10-$1f: Video RAM page
+ * $20-$3f: the CS/A bus - not enabled in the FPGA either, so nothing
+ * $40-$4f: with EXTRAM, extended Fast RAM page
+ * $50-$5f: with EXTRAM, extended Video RAM page
+ * $40-$ff: otherwise nothing
+ *
+ * The I/O page, the video window and write protection are put on top of
+ * this in setmap(), as in the FPGA.
+ *
+ * returns -1 for an unmapped page
+ */
+static int hi32k_page(int i) {
+	int hb = no_hibank ? 0x01 : hibank;
+
+	return page32k(hb, i);
 }
 
 /* 
@@ -147,33 +200,40 @@ void setmap(void) {
 	int j; //=UPETPAGES/2;
 	int k;
 
-	logout(0, "set map (bank=%d, swap=%d)", bank, swap);
+	logout(0, "set map (bank=%d, hibank=%d, swap=%d)", bank, hibank, swap);
 
 	for(i=0;i<UPETPAGES;i++) {
+		// CPU banks repeat every 1M (as in MapperPET.vhd: RA is bank(3:0)),
+		// except for the extended RAM in banks $20-$2f with EXTRAM
 		j = i & 255;
 		cpumap[i].mask = 0;
 		cpumap[i].m_wr = NULL;
 		cpumap[i].m_rd = NULL;
 		cpumap[i].m_peek = NULL;
 
-		if (j < 128) {
+		if (extram && (i >> 4) >= 0x20 && (i >> 4) < 0x30) {
+			// extended Fast RAM ($20-$27), extended Video RAM ($28-$2f)
+			k = PG_XFRAM + j;
+		} else if (j < 128) {
 			if (swap) {
-				k = i + 128;
+				k = j + 128;
 			} else {
-				k = i;
+				k = j;
 				if (i < 8) {
 					k = low32k_page(i);
+				} else if (i < 16) {
+					k = hi32k_page(i - 8);
 				}
 			}
 		} else {
 			if (swap) {
-				if ((i-128) < 8) {
-					k = ((bank & 0x0f) * 8) + i - 128;
+				if ((j-128) < 8) {
+					k = ((bank & 0x0f) * 8) + j - 128;
 				} else {
-					k = i - 128;
+					k = j - 128;
 				}
 			} else {
-				k = i;
+				k = j;
 			}
 		}
 
@@ -285,6 +345,43 @@ int mem_get_low32k_fonly(void) {
 	return low32k_fonly;
 }
 
+void mem_set_hibank(byte newbank) {
+	hibank = newbank;
+	setmap();
+}
+
+byte mem_get_hibank(void) {
+	return hibank;
+}
+
+/* old FPGA and CPLD: there is no $e80b, the upper 32k is always page $01 */
+void mem_set_no_hibank(int flag) {
+	no_hibank = flag ? 1 : 0;
+	if (no_hibank) {
+		hibank = 0x01;
+	}
+	setmap();
+}
+
+int mem_has_hibank(void) {
+	return !no_hibank;
+}
+
+/* -H EXTRAM: the extended RAM of the Ultra-CPU 3.0A is fitted */
+void mem_set_extram(int flag) {
+	extram = flag ? 1 : 0;
+	setmap();
+}
+
+int mem_get_extram(void) {
+	return extram;
+}
+
+/* the extended RAM, for tests: 0 = Fast RAM, 1 = Video RAM */
+uchar *mem_ext_ram(int video) {
+	return video ? xvram : xfram;
+}
+
 void mem_set_map(byte newmap) {
 	wprot = newmap & 0xf0;
 	swap = 0; //newmap & 0x02;
@@ -305,30 +402,28 @@ void mem_set_vidblk(byte newblk) {
 void inimemvec(void){
 	int i;
 
-	int j; // = UPETPAGES/2;
+	int j;
+	uchar *base;
 
 	for (i=0; i < UPETPAGES; i++) {
-		j = i & 255;
+		j = i & 511;
 
-		if (j < 128) {
-			// fast RAM
-			pet_info[i].page=i;
-			pet_info[i].mt_wr=fram+j*4096;
-			pet_info[i].mt_rd=fram+j*4096;
-			pet_info[i].traplist=NULL;
-			pet_info[i].mf_wr=NULL;
-			pet_info[i].mf_rd=NULL;
-			pet_info[i].mf_peek=NULL;
+		if (j < PG_VRAM) {
+			base = fram + (j - PG_FRAM) * 4096;	// Fast RAM
+		} else if (j < PG_XFRAM) {
+			base = vram + (j - PG_VRAM) * 4096;	// media (Video) RAM
+		} else if (j < PG_XVRAM) {
+			base = xfram + (j - PG_XFRAM) * 4096;	// extended Fast RAM
 		} else {
-			// media RAM
-			pet_info[i].page=i;
-			pet_info[i].mt_wr=vram+(j-128)*4096;
-			pet_info[i].mt_rd=vram+(j-128)*4096;
-			pet_info[i].traplist=NULL;
-			pet_info[i].mf_wr=NULL;
-			pet_info[i].mf_rd=NULL;
-			pet_info[i].mf_peek=NULL;
+			base = xvram + (j - PG_XVRAM) * 4096;	// extended Video RAM
 		}
+		pet_info[i].page=i;
+		pet_info[i].mt_wr=base;
+		pet_info[i].mt_rd=base;
+		pet_info[i].traplist=NULL;
+		pet_info[i].mf_wr=NULL;
+		pet_info[i].mf_rd=NULL;
+		pet_info[i].mf_peek=NULL;
 	}
 
 	/* the CPU map parts that may need to survive a setmap() */
@@ -347,6 +442,7 @@ void mem_init() {
 	mon_register_bank(&rambank);
 
 	bank = 0;
+	hibank = 0x01;
 
 	vmem_set(vram + 0x8000, 0x0fff);
 }

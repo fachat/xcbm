@@ -8,7 +8,8 @@
 #
 # -k 8 selects BASIC 4/80 columns in the boot menu, the PRG is injected after
 # 9M cycles, and the run stops after 40M cycles. Add -H LOW32KFONLY to
-# simulate an older FPGA. Exit status 0 if the screen shows "OK" and no "BAD".
+# simulate an older FPGA, -H EXTRAM for the Ultra-CPU 3.0A with its extended RAM.
+# Exit status 0 if the screen shows "OK" and no "BAD".
 
 include Makefile
 

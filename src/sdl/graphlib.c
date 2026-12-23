@@ -33,6 +33,9 @@ typedef SDL_Keysym        SDL2_Keysym;
 typedef SDL_WindowEvent   SDL2_WindowEvent;
 typedef SDL_KeyboardEvent SDL2_KeyboardEvent;
 typedef SDL_TextInputEvent SDL2_TextInputEvent;
+typedef SDL_MouseMotionEvent SDL2_MouseMotionEvent;
+typedef SDL_MouseButtonEvent SDL2_MouseButtonEvent;
+typedef SDL_MouseWheelEvent SDL2_MouseWheelEvent;
 typedef SDL_Event         SDL2_Event;
 typedef SDL_bool          SDL2_bool;
 typedef Uint32            SDL2_Uint32;
@@ -55,6 +58,10 @@ typedef Sint32            SDL2_Sint32;
 #define SDL2_KEYDOWN                  SDL_KEYDOWN
 #define SDL2_KEYUP                    SDL_KEYUP
 #define SDL2_TEXTINPUT                SDL_TEXTINPUT
+#define SDL2_MOUSEMOTION              SDL_MOUSEMOTION
+#define SDL2_MOUSEBUTTONDOWN          SDL_MOUSEBUTTONDOWN
+#define SDL2_MOUSEBUTTONUP            SDL_MOUSEBUTTONUP
+#define SDL2_MOUSEWHEEL               SDL_MOUSEWHEEL
 #define SDL2_WINDOWEVENT_RESIZED      SDL_WINDOWEVENT_RESIZED
 #define SDL2_WINDOWEVENT_SIZE_CHANGED SDL_WINDOWEVENT_SIZE_CHANGED
 #define SDL2_WINDOWEVENT_FOCUS_LOST   SDL_WINDOWEVENT_FOCUS_LOST
@@ -110,6 +117,10 @@ typedef struct SDL2_Rect     SDL2_Rect;
 #define SDL2_KEYDOWN     0x300u
 #define SDL2_KEYUP       0x301u
 #define SDL2_TEXTINPUT   0x303u
+#define SDL2_MOUSEMOTION     0x400u
+#define SDL2_MOUSEBUTTONDOWN 0x401u
+#define SDL2_MOUSEBUTTONUP   0x402u
+#define SDL2_MOUSEWHEEL      0x403u
 
 /* SDL_WindowEventID values */
 #define SDL2_WINDOWEVENT_RESIZED      5
@@ -183,6 +194,23 @@ typedef struct {
     char text[32];
 } SDL2_TextInputEvent;
 
+typedef struct {
+    SDL2_Uint32 type, timestamp, windowID, which, state;
+    SDL2_Sint32 x, y, xrel, yrel;
+} SDL2_MouseMotionEvent;
+
+typedef struct {
+    SDL2_Uint32 type, timestamp, windowID, which;
+    SDL2_Uint8  button, state, clicks, padding1;
+    SDL2_Sint32 x, y;
+} SDL2_MouseButtonEvent;
+
+typedef struct {
+    SDL2_Uint32 type, timestamp, windowID, which;
+    SDL2_Sint32 x, y;
+    SDL2_Uint32 direction;
+} SDL2_MouseWheelEvent;
+
 /*
  * SDL_Event union (56 bytes, matching SDL2 ABI).
  * The padding array forces the union to the correct size so that
@@ -193,6 +221,9 @@ typedef union {
     SDL2_WindowEvent   window;
     SDL2_KeyboardEvent key;
     SDL2_TextInputEvent text;
+    SDL2_MouseMotionEvent motion;
+    SDL2_MouseButtonEvent button;
+    SDL2_MouseWheelEvent wheel;
     uint8_t            padding[56];
 } SDL2_Event;
 
@@ -235,6 +266,7 @@ static struct {
     int            (*PollEvent)(SDL2_Event *event);
     void           (*StartTextInput)(void);
     void           (*StopTextInput)(void);
+    int            (*SetRelativeMouseMode)(SDL2_bool enabled);
 } g_sdl;
 
 /*
@@ -298,6 +330,7 @@ static int load_sdl2(void)
     LOAD_SDL2(PollEvent);
     LOAD_SDL2(StartTextInput);
     LOAD_SDL2(StopTextInput);
+    LOAD_SDL2(SetRelativeMouseMode);
 
 #undef LOAD_SDL2
 
@@ -318,6 +351,7 @@ static graphlib_pixel_t g_framebuffer[GRAPHLIB_HEIGHT * GRAPHLIB_WIDTH];
 /* Optional keyboard callback */
 static graphlib_key_callback_t g_key_callback = NULL;
 static graphlib_text_callback_t g_text_callback = NULL;
+static graphlib_mouse_callback_t g_mouse_callback = NULL;
 
 /* -------------------------------------------------------------------------
  * Public API
@@ -499,6 +533,25 @@ int graphlib_poll_events(void)
             }
             break;
 
+        case SDL2_MOUSEMOTION:
+            if (g_mouse_callback)
+                g_mouse_callback(GRAPHLIB_MOUSE_MOVE,
+                                 event.motion.xrel, event.motion.yrel);
+            break;
+
+        case SDL2_MOUSEBUTTONDOWN:
+        case SDL2_MOUSEBUTTONUP:
+            if (g_mouse_callback)
+                g_mouse_callback(GRAPHLIB_MOUSE_BUTTON, event.button.button,
+                                 event.type == SDL2_MOUSEBUTTONDOWN);
+            break;
+
+        case SDL2_MOUSEWHEEL:
+            if (g_mouse_callback)
+                g_mouse_callback(GRAPHLIB_MOUSE_WHEEL,
+                                 event.wheel.x, event.wheel.y);
+            break;
+
         default:
             break;
         }
@@ -516,6 +569,19 @@ void graphlib_set_key_callback(graphlib_key_callback_t cb)
 void graphlib_set_text_callback(graphlib_text_callback_t cb)
 {
     g_text_callback = cb;
+}
+
+void graphlib_set_mouse_callback(graphlib_mouse_callback_t cb)
+{
+    g_mouse_callback = cb;
+}
+
+int graphlib_capture_mouse(int capture)
+{
+    if (!g_window) {
+        return -1;
+    }
+    return g_sdl.SetRelativeMouseMode(capture ? 1 : 0) ? -1 : 0;
 }
 
 void graphlib_cleanup(void)
@@ -540,6 +606,7 @@ void graphlib_cleanup(void)
     }
     g_key_callback = NULL;
     g_text_callback = NULL;
+    g_mouse_callback = NULL;
 }
 
 void graphlib_delay(unsigned int ms)

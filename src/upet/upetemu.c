@@ -40,6 +40,9 @@ void piavia_set_fixture(int flag);
 #include	"viccy2.h"
 #include	"sdlkeys.h"
 #include	"serial.h"
+#include	"max3421e.h"
+#include	"usbdev.h"
+#include	"usbinput.h"
 #include	"upetemu.h"
 
 
@@ -69,17 +72,25 @@ static int rtc_set_img(const char *name) {
  * hardware simulation options (-H), comma separated:
  *   UART1, UART2	enable the serial ports (prefix with '-' to disable)
  *   LOW32KFONLY	old FPGA: the low 32k bank register $e802 only selects
- *			one of the 16 Fast RAM pages (prefix '-' to disable).
+ *			one of the 16 Fast RAM pages, and there is no high 32k
+ *			bank register $e80b (prefix '-' to disable).
  *			Default is the wide mapping ($00-$0f Fast RAM, $10-$1f
  *			Video RAM, $20-$3f CS/A bus)
  *   CPLD		emulate the CPLD Micro-PET: video control at $e800, no
  *			colour RAM, only CRTC R9 and R12, 640x480 60 Hz, and the
- *			low 32k bank as with LOW32KFONLY (prefix '-' to disable)
+ *			low 32k bank as with LOW32KFONLY, no $e80b (prefix '-' to disable)
  *   VIAPIATESTS		wire the userport test fixture of the pet_viapia_tests:
  *			PA0-PA1, PA2-PA3, PA5-PA6, PA4-PB3, PA7-CB2,
  *			PIA1 PA7 (DIAG)-CB1, CA2-CA1 (prefix '-' to disable)
  *   REALCLK		let the RTC run on the host clock instead of the
  *			emulated time (prefix '-' to disable)
+ *   USB			the MAX3421E USB host controller is fitted. This is the
+ *			default, use '-USB' to remove it. The USB devices are
+ *			plugged in with -U
+ *   EXTRAM		the extended RAM of the Ultra-CPU 3.0A is fitted: 1M
+ *			more in CPU banks $20-$27 (extended Fast RAM) and
+ *			$28-$2f (extended Video RAM), also mapped by $e802 and
+ *			$e80b with $40-$5f (prefix '-' to disable)
  *   RTC=yyyymmdd-hhmm	RTC start time
  */
 /* RTC time source: emulated time, or the host clock with REALCLK */
@@ -90,8 +101,8 @@ void upet_rtc_set_clock(void) {
 }
 
 int upet_hardware_option(const char *list) {
-	static int enabled[6];
-	int next[6] = { enabled[0], enabled[1], enabled[2], enabled[3], enabled[4], enabled[5] };
+	static int enabled[8] = { 0, 0, 0, 0, 0, 0, 1, 0 };
+	int next[8] = { enabled[0], enabled[1], enabled[2], enabled[3], enabled[4], enabled[5], enabled[6], enabled[7] };
 	const char *p = list;
 	char rtc_start[14] = "";
 
@@ -122,6 +133,8 @@ int upet_hardware_option(const char *list) {
 		else if (len == 4 && !strncmp(p, "CPLD", len)) index = 3;
 		else if (len == 11 && !strncmp(p, "VIAPIATESTS", len)) index = 4;
 		else if (len == 7 && !strncmp(p, "REALCLK", len)) index = 5;
+		else if (len == 3 && !strncmp(p, "USB", len)) index = 6;
+		else if (len == 6 && !strncmp(p, "EXTRAM", len)) index = 7;
 		else {
 			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
 			return -1;
@@ -137,13 +150,18 @@ int upet_hardware_option(const char *list) {
 	enabled[3] = next[3];
 	enabled[4] = next[4];
 	enabled[5] = next[5];
+	enabled[6] = next[6];
+	enabled[7] = next[7];
 	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
 	mem_set_low32k_fonly(enabled[2] || enabled[3]);
+	mem_set_no_hibank(enabled[2] || enabled[3]);
 	ctrl_set_cpld(enabled[3]);
 	piavia_set_fixture(enabled[4]);
 	rtc_realclk = enabled[5];
 	upet_rtc_set_clock();
+	max3421e_set_fitted(enabled[6]);
+	mem_set_extram(enabled[7]);
 	return 0;
 }
 
@@ -151,7 +169,7 @@ int upet_hardware_option(const char *list) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
-	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 
@@ -181,6 +199,8 @@ int main(int argc, char *argv[])
 
 	spi_init();
 
+	usb_init();
+
 	mem_init();
 
 	logout(4,"65816-Emulation \n(c) 1993/2023 A.Fachat");
@@ -191,6 +211,11 @@ int main(int argc, char *argv[])
 	}
 	if (e < argc) {
 		printf("Unknown extra parameter(s) %s ...\n", argv[e]);
+		exit(1);
+	}
+
+	// before the terminal is set up, as this may print errors
+	if (usb_start()) {
 		exit(1);
 	}
 
@@ -220,10 +245,9 @@ int main(int argc, char *argv[])
 	key_init(cpu->bus);	
 	// the boot menu runs in native mode: shifted digits as PET shift + digit
 	key_set_menu_digits(cpu_is_native);
-	if (have_display) {
-		graphlib_set_key_callback(upet_sdl_key_event);
-		graphlib_set_text_callback(upet_sdl_text_event);
-	}
+	// USB chip and devices. Also takes the input of the display window,
+	// and passes it on to the PET keyboard (sdlkeys.c) or a USB device
+	usb_input_init(cpu->bus, have_display);
 
 	if (io_init(cpu->bus)) exit(EXIT_FAILURE);
 

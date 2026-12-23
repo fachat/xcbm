@@ -30,3 +30,10 @@ void key_host_release_all(void);
  */
 void key_set_menu_digits(int (*active)(void));
 int key_menu_digits(void);
+
+/*
+ * Set a function that gets the keys from the terminal first (3 for Ctrl-C).
+ * It returns true if it has handled the key.
+ */
+void key_set_char_hook(int (*hook)(int key));
+

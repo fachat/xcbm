@@ -63,6 +63,10 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/sdlkeys.o \
 		upet/ctrl.o \
 		upet/serial.o \
+		upet/i2c.o \
+		pca9665.o \
+		i2cswitch.o \
+		hdmimon.o \
 		uart16550.o \
 		upet/spi.o \
 		upet/max3421e.o \
@@ -170,6 +174,12 @@ test-spi-rtc:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -o "$$tmp" test_rtc.c rtc.c -Wl,--wrap=clock_gettime -Wl,--wrap=time && "$$tmp"
 
+# I2C master, switch and HDMI monitor
+test-i2c:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. -Iupet -o "$$tmp" upet/test_i2c.c upet/i2c.c \
+		pca9665.c i2cswitch.c hdmimon.c && "$$tmp"
+
 # "host" uses a fake libusb, so no real USB device is needed
 test-usb:
 	@dir=$$(mktemp -d); trap 'rm -f "$$dir/libusb-1.0.so.0" "$$dir/test"; rmdir "$$dir"' EXIT; \
@@ -206,7 +216,8 @@ test-updemo:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet -I../lib65816 -I../lib65816/build $(SDLINCLUDE) \
 		-o "$$tmp" upet/test_updemo.c upet/upetmem.c upet/ctrl.c \
-		upet/viccy2.c emu65816.c ../lib65816.a && "$$tmp" ../tests/updemo
+		upet/viccy2.c upet/i2c.c pca9665.c i2cswitch.c hdmimon.c \
+		emu65816.c ../lib65816.a && "$$tmp" ../tests/updemo
  
 $(XCBMLIB):
 	test -d $(XCBMLIB) || mkdir $(XCBMLIB)

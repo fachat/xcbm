@@ -296,8 +296,9 @@ void mem_set_cpld(int flag) {
  * - CPU banks $10-$1f (bus memory, /MEMSEL)
  * - the low 32k of bank 0 when mapped to the bus ($e802 = $20-$3f)
  * - the I/O area $e8xx (/IOSEL, e.g. PIAs and VIAs), except for the
- *   registers inside the FPGA: control registers $e800-$e80f, DAC
- *   $e830-$e83f, and the video controller $e880-$e88f
+ *   registers inside the FPGA: control registers $e800-$e80b, DAC
+ *   $e830-$e83f, and the video controller $e880-$e88f. The I2C master at
+ *   $e80c-$e80f has the timing of a bus access, also inside the FPGA
  */
 int mem_is_bus(unsigned int addr) {
 	unsigned int bnk = (addr >> 16) & 0xff;
@@ -319,6 +320,7 @@ int mem_is_bus(unsigned int addr) {
 	}
 	if ((a & 0xff00) == 0xe800) {
 		unsigned int r = a & 0xf0;
+		if ((a & 0xfc) == 0x0c) return 1;
 		return !(r == 0x00 || r == 0x30 || r == 0x80);
 	}
 	return 0;

@@ -40,6 +40,7 @@ void piavia_set_fixture(int flag);
 #include	"viccy2.h"
 #include	"sdlkeys.h"
 #include	"serial.h"
+#include	"i2c.h"
 #include	"max3421e.h"
 #include	"usbdev.h"
 #include	"usbinput.h"
@@ -91,6 +92,15 @@ static int rtc_set_img(const char *name) {
  *			more in CPU banks $20-$27 (extended Fast RAM) and
  *			$28-$2f (extended Video RAM), also mapped by $e802 and
  *			$e80b with $40-$5f (prefix '-' to disable)
+ *   I2C			the I2C master at $e80c-$e80f is fitted, as in the Ultra-CPU
+ *			3.0A. This is the default, use '-I2C' to remove it.
+ *			Not with CPLD
+ *   I2CSWITCH		the I2C busses are behind a TCA9548A I2C switch at $70.
+ *			This is the default; with '-I2CSWITCH' all I2C devices are
+ *			on a single bus
+ *   HDMI		a monitor is connected to the HDMI port, and can be read
+ *			through I2C (bus 3 of the switch). This is the default,
+ *			use '-HDMI' to unplug it
  *   RTC=yyyymmdd-hhmm	RTC start time
  */
 /* RTC time source: emulated time, or the host clock with REALCLK */
@@ -101,10 +111,12 @@ void upet_rtc_set_clock(void) {
 }
 
 int upet_hardware_option(const char *list) {
-	static int enabled[8] = { 0, 0, 0, 0, 0, 0, 1, 0 };
-	int next[8] = { enabled[0], enabled[1], enabled[2], enabled[3], enabled[4], enabled[5], enabled[6], enabled[7] };
+	static int enabled[11] = { 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1 };
+	int next[11];
 	const char *p = list;
 	char rtc_start[14] = "";
+
+	memcpy(next, enabled, sizeof(next));
 
 	do {
 		const char *end = strchr(p, ',');
@@ -135,6 +147,9 @@ int upet_hardware_option(const char *list) {
 		else if (len == 7 && !strncmp(p, "REALCLK", len)) index = 5;
 		else if (len == 3 && !strncmp(p, "USB", len)) index = 6;
 		else if (len == 6 && !strncmp(p, "EXTRAM", len)) index = 7;
+		else if (len == 3 && !strncmp(p, "I2C", len)) index = 8;
+		else if (len == 9 && !strncmp(p, "I2CSWITCH", len)) index = 9;
+		else if (len == 4 && !strncmp(p, "HDMI", len)) index = 10;
 		else {
 			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
 			return -1;
@@ -144,14 +159,7 @@ int upet_hardware_option(const char *list) {
 		p = end + 1;
 	} while (1);
 
-	enabled[0] = next[0];
-	enabled[1] = next[1];
-	enabled[2] = next[2];
-	enabled[3] = next[3];
-	enabled[4] = next[4];
-	enabled[5] = next[5];
-	enabled[6] = next[6];
-	enabled[7] = next[7];
+	memcpy(enabled, next, sizeof(enabled));
 	if (*rtc_start) rtc_set_start(rtc_start);
 	upet_serial_configure(enabled[0], enabled[1]);
 	mem_set_low32k_fonly(enabled[2] || enabled[3]);
@@ -162,6 +170,7 @@ int upet_hardware_option(const char *list) {
 	upet_rtc_set_clock();
 	max3421e_set_fitted(enabled[6]);
 	mem_set_extram(enabled[7]);
+	i2c_configure(enabled[8] && !enabled[3], enabled[9], enabled[10]);
 	return 0;
 }
 
@@ -169,7 +178,7 @@ int upet_hardware_option(const char *list) {
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
-	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM,I2C,I2CSWITCH,HDMI enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 

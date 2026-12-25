@@ -22,13 +22,28 @@
 #include "ctrl.h"
 #include "spi.h"
 #include "serial.h"
+#include "i2c.h"
 
 
 
 int io_init(BUS *bus) {
 
 	if (piavia_init(bus)) return -1;
+	i2c_init(bus);
 	return upet_serial_init(bus);
+}
+
+/*
+ * $e808-$e80a is the SPI interface (and $e80b, where it is not the high 32k
+ * bank register). $e80c-$e80f is the I2C controller (-H I2C); without it,
+ * nothing answers there.
+ */
+static int is_spi(scnt addr) {
+	return (addr & 0x0c) == 0x08 && !ctrl_is_reg(addr);
+}
+
+static int is_i2c(scnt addr) {
+	return (addr & 0x0c) == 0x0c && i2c_is_fitted();
 }
 
 void io_wr(scnt addr, scnt val) {
@@ -44,9 +59,12 @@ void io_wr(scnt addr, scnt val) {
 			logout(0, "to ctrl_wr(0) %02x to %04x", val, addr);
 			// e800-e807, e80b
 			ctrl_wr(addr, val);
-		} else {
-			// e808-e80a (e80b on old FPGA / CPLD), e80c-e80f
+		} else if (is_spi(addr)) {
+			// e808-e80a (e80b on old FPGA / CPLD)
 			spi_wr(addr, val);
+		} else if (is_i2c(addr)) {
+			// e80c-e80f
+			i2c_wr(addr, val);
 		}
 		break;
 	case 0x10:
@@ -96,9 +114,12 @@ scnt io_rd(scnt addr) {
                 if (ctrl_is_reg(addr)) {
                         // e800-e807, e80b
                         return ctrl_rd(addr);
-                } else {
-                        // e808-e80a (e80b on old FPGA / CPLD), e80c-e80f
+                } else if (is_spi(addr)) {
+                        // e808-e80a (e80b on old FPGA / CPLD)
                         return spi_rd(addr);
+                } else if (is_i2c(addr)) {
+                        // e80c-e80f
+                        return i2c_rd(addr);
                 }
                 break;
 	case 0x10:
@@ -135,7 +156,9 @@ scnt io_peek(scnt addr) {
 	register uchar a = (addr & 0xf0);
 	switch(a) {
 	case 0x00:
-		return ctrl_is_reg(addr) ? ctrl_rd(addr) : spi_peek(addr);
+		if (ctrl_is_reg(addr)) return ctrl_rd(addr);
+		if (is_spi(addr)) return spi_peek(addr);
+		return is_i2c(addr) ? i2c_peek(addr) : addr >> 8;
 	case 0x80:
 	case 0x90:
 	case 0xa0:

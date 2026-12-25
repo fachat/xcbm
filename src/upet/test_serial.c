@@ -29,7 +29,11 @@ void via_wr(VIA *p, scnt reg, uchar val) { (void)p; (void)reg; (void)val; }
 uchar via_rd(VIA *p, scnt reg) { (void)p; (void)reg; return 0x66; }
 void ctrl_wr(scnt a, scnt v) { (void)a; (void)v; }
 scnt ctrl_rd(scnt a) { (void)a; return 0x77; }
-void spi_wr(scnt a, scnt v) { (void)a; (void)v; }
+/* e800-e807, and e80b with the high 32k bank register */
+static int hibank = 1;
+int ctrl_is_reg(scnt a) { return (a & 8) == 0 || ((a & 15) == 11 && hibank); }
+static int spi_writes;
+void spi_wr(scnt a, scnt v) { (void)a; (void)v; spi_writes++; }
 scnt spi_rd(scnt a) { (void)a; return 0x88; }
 scnt spi_peek(scnt a) { (void)a; return 0x99; }
 void viccy2_wr(scnt a, scnt v) { (void)a; (void)v; }
@@ -38,6 +42,8 @@ scnt viccy2_peek(scnt a) { (void)a; return 0; }
 void viccy2_set_charset(uchar c) { (void)c; }
 static int low32k_fonly = -1;
 void mem_set_low32k_fonly(int flag) { low32k_fonly = flag; }
+void mem_set_no_hibank(int flag) { (void)flag; }
+void mem_set_extram(int flag) { (void)flag; }
 static int cpld_mode = -1;
 void ctrl_set_cpld(int flag) { cpld_mode = flag; }
 unsigned long long cpu_get_ns(void) { return 0; }
@@ -45,6 +51,13 @@ static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }
 static int usb_fitted = 1;
 void max3421e_set_fitted(int flag) { usb_fitted = flag; }
+static int i2c_fitted = 1, i2c_switch = 1, i2c_monitor = 1, i2c_writes;
+void i2c_configure(int f, int s, int m) { i2c_fitted = f; i2c_switch = s; i2c_monitor = m; }
+void i2c_init(BUS *bus) { (void)bus; }
+int i2c_is_fitted(void) { return i2c_fitted; }
+void i2c_wr(scnt a, scnt v) { (void)a; (void)v; i2c_writes++; }
+scnt i2c_rd(scnt a) { (void)a; return 0xaa; }
+scnt i2c_peek(scnt a) { (void)a; return 0xbb; }
 void io_wr(scnt, scnt);
 scnt io_rd(scnt);
 scnt io_peek(scnt);
@@ -61,10 +74,38 @@ int main(int argc, char **argv) {
 	if (argc > 1 && !strcmp(argv[1], "disabled")) {
 		assert(upet_hardware_option("UART1,+UART2,-UART1,-UART2") == 0);
 		assert(upet_hardware_option("UART1,invalid") != 0);
+		assert(upet_hardware_option("-I2C") == 0 && !i2c_fitted);
 		assert(io_init(&bus) == 0 && bus.actx.num_alarms == 0);
 		io_wr(0xe818, 42);
 		assert(io_rd(0xe818) == 0 && io_peek(0xe828) == 0);
 		assert(io_rd(0xe810) == 0x55 && io_peek(0xe800) == 0x77);
+		/* SPI is only at e808-e80a, I2C at e80c-e80f */
+		for (int i = 0xe808; i <= 0xe80f; i++) {
+			int spi = i <= 0xe80a;
+			int val = spi ? 0x88 : i == 0xe80b ? 0x77 : 0xe8;
+			spi_writes = 0;
+			io_wr(i, 1);
+			assert(spi_writes == spi && io_rd(i) == val);
+			assert(io_peek(i) == (spi ? 0x99 : val));
+		}
+		assert(upet_hardware_option("I2C") == 0);
+		assert(i2c_fitted && i2c_switch && i2c_monitor);
+		i2c_writes = 0;
+		for (int i = 0xe808; i <= 0xe80f; i++) {
+			int i2c = i >= 0xe80c;
+			spi_writes = i2c_writes = 0;
+			io_wr(i, 1);
+			assert(i2c_writes == i2c && spi_writes == (i <= 0xe80a));
+			assert(!i2c || (io_rd(i) == 0xaa && io_peek(i) == 0xbb));
+		}
+		assert(upet_hardware_option("CPLD") == 0 && !i2c_fitted);
+		assert(upet_hardware_option("-CPLD") == 0 && i2c_fitted);
+		assert(upet_hardware_option("-I2CSWITCH,-HDMI") == 0);
+		assert(i2c_fitted && !i2c_switch && !i2c_monitor);
+		assert(upet_hardware_option("I2CX") != 0 && i2c_fitted);
+		assert(upet_hardware_option("-I2C") == 0 && !i2c_fitted);
+		hibank = 0;
+		assert(io_rd(0xe80b) == 0x88 && io_rd(0xe80f) == 0xe8);
 		return 0;
 	}
 	if (argc > 1 && !strcmp(argv[1], "one")) {

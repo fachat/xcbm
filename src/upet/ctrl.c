@@ -14,6 +14,7 @@
 #include "mem.h"
 #include "upetvideo.h"
 #include "viccy2.h"
+#include "i2c.h"
 
 /* read-back values */
 
@@ -82,6 +83,11 @@ void ctrl_wr(scnt adr, scnt val) {
 	case 7:
 		if (cpld) break;
 		r0_vid = val;
+		if (i2c_is_fitted()) {
+			// bit 4: write 1 to reset the I2C switch, read HDMI hot plug detect
+			if (val & 0x10) i2c_reset_switch();
+			r0_vid &= ~0x10;
+		}
 		mem_set_vctrl(r0_vid);
 		viccy2_set_control(r0_vid);
 		break;
@@ -117,7 +123,7 @@ scnt ctrl_rd(scnt adr) {
 	case 5:
 		return r4_vidblk;
 	case 7:
-		return r0_vid;
+		return r0_vid | (i2c_hpd() ? 0x10 : 0);
 	case 11:
 		return mem_get_hibank();
 	default:

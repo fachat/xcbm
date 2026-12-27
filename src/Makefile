@@ -29,9 +29,10 @@ COMMOBJ = 	curses.o \
 		mem.o \
 		speed.o \
 		config.o \
+		menu.o \
 		stop.o \
 
-SDLOBJ =	sdl/graphlib.o sdl/sound.o
+SDLOBJ =	sdl/graphlib.o sdl/sound.o sdl/sdlmenu.o
 
 C64OBJ = 	c64/mem64.o \
 		c64/emu64.o \
@@ -205,6 +206,11 @@ test-upet-text:
 	$(CC) $(CFLAGS) -I. -Iupet $(SDLINCLUDE) -o "$$tmp" \
 		upet/test_sdltext.c upet/sdlkeys.c pet/petkeys.c sdl/graphlib.c \
 		$$(pkg-config --libs sdl2) -ldl -lncurses && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
+
+test-menu:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" sdl/test_menu.c sdl/sdlmenu.c sdl/graphlib.c \
+		$$(pkg-config --libs sdl2) -ldl && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
 
 test-upet-close:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \

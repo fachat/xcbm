@@ -27,6 +27,7 @@
 #include	"speed.h"
 #include	"keys.h"
 #include	"petvideo.h"
+#include	"sdlmenu.h"
 #include	"vdrive.h"
 
 
@@ -70,6 +71,8 @@ int main(int argc, char *argv[])
 
 	logout(4,"6502-Emulation \n(c) 1993/2023 A.Fachat");
 
+	config_load_saved("csa", argc, argv);
+
 	int e = config_parse(argc, argv);
 	if (e < 0) {
 		exit(1);
@@ -85,6 +88,7 @@ int main(int argc, char *argv[])
 	CPU *cpu = cpu_init("main", 1000000, 16, 1);
 
 	video_init(cpu->bus, 1000000/60);
+	sdlmenu_init();
 	key_init(cpu->bus);	
 
 	io_init(cpu->bus);	

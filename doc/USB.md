@@ -36,6 +36,9 @@ With `-U kbd`, all keys (from the window and from the terminal) go to the USB
 keyboard, and the PET keyboard matrix does not see them. Keys are sent by their
 position, and the driver in the ROM uses the US layout. There is no key repeat.
 
+Ctrl-P opens the [emulator menu](MENU.md) and is not sent to the USB keyboard.
+Use the `-e` option to select another key for the menu.
+
 With `-U mouse`, click into the window to capture the mouse.
 
 | Window | Terminal | |

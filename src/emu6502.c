@@ -85,6 +85,10 @@ int cpu_log(CPU *cpu, char *line, int maxlen){
 		);
 }
 
+int cpu_log_short(CPU *cpu, char *line, int maxlen) {
+	return cpu_log(cpu, line, maxlen);
+}
+
 const char *cpu_name(CPU *cpu) {
 	return cpu->name;
 }

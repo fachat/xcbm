@@ -1,7 +1,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "log.h"
 #include "types.h"
@@ -36,21 +35,6 @@ rgb_t rgb[16]={ { 0,    0,    0,	0 },	/* black */
 		{ 200,   200, 1000,	6 },	/* bright blue */
 		{ 750,   750,  750,	0 } };	/* grey 3 */
  
-
-int cur_getch() {
-	struct timespec sleep;
-
-        int c = ERR;
-        while (c == ERR) {
-                c = getch();
-
-                // wait a bit to release CPU
-                sleep.tv_sec = 0;
-                sleep.tv_nsec = 20000000;
-                nanosleep(&sleep, NULL);
-        }
-	return c;
-}
 
 void cur_setup(void) {
 	scr =initscr();

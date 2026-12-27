@@ -106,12 +106,15 @@ void cpu_set_nmi(scnt int_mask, uchar flag) {
         }
 }
 
+static word32 map_address(word32 address);
+
 void cpu2struct(CPU *cpu){
 	cpu->a = A.W;
 	cpu->x = X.W;
 	cpu->y = Y.W;
 	cpu->sp = S.W;
 	cpu->sr = P;
+	cpu->pc = map_address(PC.A);
 	// TODO: E, D, DB, high bytes
 }
 
@@ -329,23 +332,12 @@ static void cycle_access(unsigned int address, int sync) {
 
 void timer_handler( word32 timestamp ) {
 
-	void (*v)(CPU*, scnt);
-
-//	printf("timer_handler\n\r", timestamp);
-
-                // this may be changed to signal ctrl-c to the actual emulated machine
-/*
-                if (stop_ack_flag()) {
-                        cpu2struct(&cpu);
-                        mon_line(&cpu);
-                        struct2cpu(&cpu);
-                }
-*/
-                if(v=trap6502(cpu.pc)) {
-                        cpu2struct(&cpu);
-                        v(&cpu, cpu.pc);
-                        struct2cpu(&cpu);
-                }
+	// "enter the monitor" from the menu. The registers are consistent here, and
+	// this also works while the CPU waits for an interrupt (WAI)
+	if (monflag == MON_ENTER) {
+		cpu2struct(&cpu);
+		mon_line(&cpu);
+	}
 
 	// handle alarms. This is needed to handle the alarms that create timer
 	// interrupts
@@ -411,14 +403,35 @@ int cpu_get_force_bank0(void) {
 	return force_bank0;
 }
 
-static inline word32 map_address(word32 address) {
+static word32 map_address(word32 address) {
 	if (force_bank0 && E) {
 		address &= 0xffff;
 	}
 	return address & cpu.mask;
 }
 
+/*
+ * Breakpoints and single step. This is called with the opcode fetch, i.e. exactly
+ * once for each instruction, after interrupts have been taken, and with
+ * all registers (including the PC) as they are before the instruction.
+ */
+static void check_monitor(saddr pc) {
+	void (*v)(CPU*, scnt) = trap6502(pc);
+
+	if (v) {
+		cpu2struct(&cpu);
+		v(&cpu, pc);
+	}
+	if (is_mon()) {
+		cpu2struct(&cpu);
+		mon_line(&cpu);
+	}
+}
+
 byte MEM_readMem(word32 address, word32 timestamp, word32 emulFlags) {
+	if (emulFlags & EMUL_PIN_SYNC) {
+		check_monitor(map_address(address));
+	}
 	log_access(map_address(address), emulFlags & EMUL_PIN_SYNC);
 	byte v = getbyt(map_address(address));
 	//logout(0, "readMem (%06x, masked=%06x) -> %02x", address, map_address(address), v);
@@ -479,6 +492,22 @@ static unsigned char peek(int addr) {
 int cpu_log(CPU *cpu, char *line, int maxlen) {
 
 	return CPU_log(line, maxlen);
+}
+
+int cpu_log_short(CPU *cpu, char *line, int maxlen) {
+
+	static const char set[] = "NVMXDIZC";
+	static const char clr[] = "nvmxdizc";
+	char flags[9];
+	int i;
+
+	for (i = 0; i < 8; i++) {
+		flags[i] = (P & (0x80 >> i)) ? set[i] : clr[i];
+	}
+	flags[8] = 0;
+
+	return snprintf(line, maxlen, "A%04x X%04x Y%04x S%04x D%04x B%02x %s %c  ",
+		A.W, X.W, Y.W, S.W, D.W, DB, flags, E ? 'E' : 'N');
 }
 
 // needed in lib65816 for unknown reasons (referenced as extern)

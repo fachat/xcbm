@@ -44,6 +44,7 @@ void piavia_set_fixture(int flag);
 #include	"max3421e.h"
 #include	"usbdev.h"
 #include	"usbinput.h"
+#include	"sdlmenu.h"
 #include	"upetemu.h"
 
 
@@ -110,13 +111,31 @@ void upet_rtc_set_clock(void) {
 	rtc_set_time_source(rtc_realclk ? NULL : cpu_get_ns);
 }
 
-int upet_hardware_option(const char *list) {
-	static int enabled[11] = { 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1 };
-	int next[11];
-	const char *p = list;
-	char rtc_start[14] = "";
+enum {
+	HW_UART1, HW_UART2, HW_LOW32KFONLY, HW_CPLD, HW_VIAPIATESTS, HW_REALCLK,
+	HW_USB, HW_EXTRAM, HW_I2C, HW_I2CSWITCH, HW_HDMI, HW_NUM
+};
 
-	memcpy(next, enabled, sizeof(next));
+static const char *hw_names[HW_NUM] = {
+	"UART1", "UART2", "LOW32KFONLY", "CPLD", "VIAPIATESTS", "REALCLK",
+	"USB", "EXTRAM", "I2C", "I2CSWITCH", "HDMI"
+};
+
+#define	HW_DEFAULTS	{ 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1 }
+static const int hw_defaults[HW_NUM] = HW_DEFAULTS;
+
+/* what the emulated machine has */
+static int hw_enabled[HW_NUM] = HW_DEFAULTS;
+
+/* what is set in the menu, for the next start. The same until it is changed there */
+static int hw_next[HW_NUM] = HW_DEFAULTS;
+
+/*
+ * Evaluate the list. rtc_start (14 bytes) gets the RTC start time, if given.
+ * Returns NULL if ok, or the entry with the error (*len characters)
+ */
+static const char *hw_parse(const char *list, int *next, char *rtc_start, size_t *lenp) {
+	const char *p = list;
 
 	do {
 		const char *end = strchr(p, ',');
@@ -128,52 +147,138 @@ int upet_hardware_option(const char *list) {
 			p++;
 			len--;
 		}
+		*lenp = len;
 		if (!signed_option && len == 17 && !strncmp(p, "RTC=", 4)) {
 			memcpy(rtc_start, p + 4, 13);
 			rtc_start[13] = '\0';
-			if (rtc_check_start(rtc_start)) {
-				fprintf(stderr, "Invalid RTC startup time: '%s'\n", rtc_start);
-				return -1;
-			}
 			if (!end) break;
 			p = end + 1;
 			continue;
 		}
-		if (len == 5 && !strncmp(p, "UART1", len)) index = 0;
-		else if (len == 5 && !strncmp(p, "UART2", len)) index = 1;
-		else if (len == 11 && !strncmp(p, "LOW32KFONLY", len)) index = 2;
-		else if (len == 4 && !strncmp(p, "CPLD", len)) index = 3;
-		else if (len == 11 && !strncmp(p, "VIAPIATESTS", len)) index = 4;
-		else if (len == 7 && !strncmp(p, "REALCLK", len)) index = 5;
-		else if (len == 3 && !strncmp(p, "USB", len)) index = 6;
-		else if (len == 6 && !strncmp(p, "EXTRAM", len)) index = 7;
-		else if (len == 3 && !strncmp(p, "I2C", len)) index = 8;
-		else if (len == 9 && !strncmp(p, "I2CSWITCH", len)) index = 9;
-		else if (len == 4 && !strncmp(p, "HDMI", len)) index = 10;
-		else {
-			fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, p);
-			return -1;
+		for (index = 0; index < HW_NUM; index++) {
+			if (len == strlen(hw_names[index]) && !strncmp(p, hw_names[index], len)) break;
 		}
+		if (index == HW_NUM) return p;
 		next[index] = on;
 		if (!end) break;
 		p = end + 1;
 	} while (1);
 
-	memcpy(enabled, next, sizeof(enabled));
-	if (*rtc_start) rtc_set_start(rtc_start);
-	upet_serial_configure(enabled[0], enabled[1]);
-	mem_set_low32k_fonly(enabled[2] || enabled[3]);
-	mem_set_no_hibank(enabled[2] || enabled[3]);
-	ctrl_set_cpld(enabled[3]);
-	piavia_set_fixture(enabled[4]);
-	rtc_realclk = enabled[5];
+	return NULL;
+}
+
+static void hw_apply(void) {
+	const int *enabled = hw_enabled;
+
+	upet_serial_configure(enabled[HW_UART1], enabled[HW_UART2]);
+	mem_set_low32k_fonly(enabled[HW_LOW32KFONLY] || enabled[HW_CPLD]);
+	mem_set_no_hibank(enabled[HW_LOW32KFONLY] || enabled[HW_CPLD]);
+	ctrl_set_cpld(enabled[HW_CPLD]);
+	piavia_set_fixture(enabled[HW_VIAPIATESTS]);
+	rtc_realclk = enabled[HW_REALCLK];
 	upet_rtc_set_clock();
-	max3421e_set_fitted(enabled[6]);
-	mem_set_extram(enabled[7]);
-	i2c_configure(enabled[8] && !enabled[3], enabled[9], enabled[10]);
+	max3421e_set_fitted(enabled[HW_USB]);
+	mem_set_extram(enabled[HW_EXTRAM]);
+	i2c_configure(enabled[HW_I2C] && !enabled[HW_CPLD], enabled[HW_I2CSWITCH], enabled[HW_HDMI]);
+}
+
+int upet_hardware_option(const char *list) {
+	int next[HW_NUM];
+	char rtc_start[14] = "";
+	const char *err;
+	size_t len;
+
+	memcpy(next, hw_enabled, sizeof(next));
+	err = hw_parse(list, next, rtc_start, &len);
+	if (err) {
+		fprintf(stderr, "Unknown hardware simulation: '%.*s'\n", (int)len, err);
+		return -1;
+	}
+	if (*rtc_start && rtc_check_start(rtc_start)) {
+		fprintf(stderr, "Invalid RTC startup time: '%s'\n", rtc_start);
+		return -1;
+	}
+	memcpy(hw_enabled, next, sizeof(hw_enabled));
+	memcpy(hw_next, next, sizeof(hw_next));
+	if (*rtc_start) rtc_set_start(rtc_start);
+	hw_apply();
 	return 0;
 }
 
+/*
+ * Hardware in the menu and in the saved options. Most of it can only be set up
+ * when the emulator starts (e.g. the serial ports, or the clock of the CPLD
+ * version), so a change is only used after a restart.
+ */
+static int hw_started;
+
+static const char *hw_value(int index) {
+	if (hw_next[index] != hw_enabled[index])
+		return hw_next[index] ? "on (after restart)" : "off (after restart)";
+	return hw_next[index] ? "on" : "off";
+}
+
+static int hw_toggle(int index) {
+	hw_next[index] = !hw_next[index];
+	if (hw_next[index] != hw_enabled[index])
+		config_message("Hardware changes are used after a restart (r).");
+	return CFG_STAY;
+}
+
+static cfgmode_t hw_cmds[] = {
+	{ "1", hw_toggle, "UART1        serial port 1", hw_value, HW_UART1 },
+	{ "2", hw_toggle, "UART2        serial port 2", hw_value, HW_UART2 },
+	{ "3", hw_toggle, "LOW32KFONLY  old FPGA: $e802 only maps Fast RAM", hw_value, HW_LOW32KFONLY },
+	{ "4", hw_toggle, "CPLD         CPLD version of the Micro-PET", hw_value, HW_CPLD },
+	{ "5", hw_toggle, "VIAPIATESTS  userport test fixture", hw_value, HW_VIAPIATESTS },
+	{ "6", hw_toggle, "REALCLK      RTC runs on the host clock", hw_value, HW_REALCLK },
+	{ "7", hw_toggle, "USB          MAX3421E USB host controller", hw_value, HW_USB },
+	{ "8", hw_toggle, "EXTRAM       1M extended RAM (Ultra-CPU 3.0A)", hw_value, HW_EXTRAM },
+	{ "9", hw_toggle, "I2C          I2C master (Ultra-CPU 3.0A)", hw_value, HW_I2C },
+	{ "a", hw_toggle, "I2CSWITCH    I2C busses behind a TCA9548A", hw_value, HW_I2CSWITCH },
+	{ "b", hw_toggle, "HDMI         monitor at the HDMI port", hw_value, HW_HDMI },
+	{ "r", config_cmd_restart, "Restart the emulator with the current settings" },
+	{ NULL }
+};
+
+static cfgmode_t hw_menu[] = {
+	{ "h", NULL, "Hardware options (-H)", NULL, 0, hw_cmds },
+	{ NULL }
+};
+
+static void hw_save(FILE *fp, const char *name) {
+	int i;
+	fprintf(fp, "%s=", name);
+	for (i = 0; i < HW_NUM; i++)
+		fprintf(fp, "%s%s%s", i ? "," : "", hw_next[i] ? "" : "-", hw_names[i]);
+	fprintf(fp, "\n");
+}
+
+static void hw_set(const int *next) {
+	memcpy(hw_next, next, sizeof(hw_next));
+	if (!hw_started) {
+		memcpy(hw_enabled, next, sizeof(hw_enabled));
+		hw_apply();
+	}
+}
+
+static void hw_reset(void) {
+	hw_set(hw_defaults);
+}
+
+static int hw_load(const char *value) {
+	char rtc_start[14] = "";
+	int next[HW_NUM];
+	size_t len;
+
+	memcpy(next, hw_next, sizeof(next));
+	/* the RTC start time is only for the command line */
+	if (hw_parse(value, next, rtc_start, &len) || *rtc_start) return -1;
+	hw_set(next);
+	return 0;
+}
+
+static const config_saved_t hw_saved = { "hardware", hw_save, hw_load, hw_reset };
 
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
@@ -197,6 +302,8 @@ int main(int argc, char *argv[])
 	rtc_init();
 
 	config_register(sdcard_pars);
+	config_register_saved(&hw_saved);
+	config_register_cmds(hw_menu);
 
 	// init virtual device table
 	devices_init();
@@ -214,6 +321,8 @@ int main(int argc, char *argv[])
 
 	logout(4,"65816-Emulation \n(c) 1993/2023 A.Fachat");
 
+	config_load_saved("upet", argc, argv);
+
 	int e = config_parse(argc, argv);
 	if (e < 0) {
 		exit(1);
@@ -222,6 +331,8 @@ int main(int argc, char *argv[])
 		printf("Unknown extra parameter(s) %s ...\n", argv[e]);
 		exit(1);
 	}
+
+	hw_started = 1;
 
 	// before the terminal is set up, as this may print errors
 	if (usb_start()) {
@@ -257,6 +368,8 @@ int main(int argc, char *argv[])
 	// USB chip and devices. Also takes the input of the display window,
 	// and passes it on to the PET keyboard (sdlkeys.c) or a USB device
 	usb_input_init(cpu->bus, have_display);
+	// emulator menu also in the display window
+	sdlmenu_init();
 
 	if (io_init(cpu->bus)) exit(EXIT_FAILURE);
 

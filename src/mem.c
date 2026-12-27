@@ -52,7 +52,8 @@ static inline trap_t* add_trap(trap_t ***traplistp, scnt offset, void (*exec)(CP
 	return old;
 }
 
-trap_t *add_cpu_trap(bank_t *bankp, scnt trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name) {
+trap_t *add_cpu_trap(bank_t *bankp, saddr trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name) {
+	trapaddr &= bankp->mapmask;
         register scnt bank = trapaddr >> 12;
         register scnt offset = trapaddr & 0xfff;
         memmap_t *map = &((memmap_t*)(bankp->map))[bank];
@@ -60,7 +61,8 @@ trap_t *add_cpu_trap(bank_t *bankp, scnt trapaddr, void (*exec)(CPU *cpu, scnt a
 	return add_trap(&(map->traplist), offset, exec, name);
 }
 
-trap_t *rm_cpu_trap(bank_t *bankp, scnt trapaddr) {
+trap_t *rm_cpu_trap(bank_t *bankp, saddr trapaddr) {
+	trapaddr &= bankp->mapmask;
         register scnt bank = trapaddr >> 12;
         register scnt offset = trapaddr & 0xfff;
         memmap_t *cpumap = &((memmap_t*)(bankp->map))[bank];
@@ -68,7 +70,8 @@ trap_t *rm_cpu_trap(bank_t *bankp, scnt trapaddr) {
 	return add_trap(&(cpumap->traplist), offset, NULL, NULL);
 }
 
-trap_t *add_mem_trap(bank_t *bankp, scnt trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name) {
+trap_t *add_mem_trap(bank_t *bankp, saddr trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name) {
+	trapaddr &= bankp->mapmask;
         register scnt bank = trapaddr >> 12;
         register scnt offset = trapaddr & 0xfff;
         meminfo_t *map = &((meminfo_t*)(bankp->map))[bank];
@@ -76,7 +79,8 @@ trap_t *add_mem_trap(bank_t *bankp, scnt trapaddr, void (*exec)(CPU *cpu, scnt a
 	return add_trap(&(map->traplist), offset, exec, name);
 }
 
-trap_t *rm_mem_trap(bank_t *bankp, scnt trapaddr) {
+trap_t *rm_mem_trap(bank_t *bankp, saddr trapaddr) {
+	trapaddr &= bankp->mapmask;
         register scnt bank = trapaddr >> 12;
         register scnt offset = trapaddr & 0xfff;
         meminfo_t *map = &((meminfo_t*)(bankp->map))[bank];

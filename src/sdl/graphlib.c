@@ -62,6 +62,9 @@ typedef Sint32            SDL2_Sint32;
 #define SDL2_MOUSEBUTTONDOWN          SDL_MOUSEBUTTONDOWN
 #define SDL2_MOUSEBUTTONUP            SDL_MOUSEBUTTONUP
 #define SDL2_MOUSEWHEEL               SDL_MOUSEWHEEL
+#define SDL2_KMOD_CTRL                KMOD_CTRL
+#define SDL2_KMOD_ALT                 KMOD_ALT
+#define SDL2_WINDOWEVENT_EXPOSED      SDL_WINDOWEVENT_EXPOSED
 #define SDL2_WINDOWEVENT_RESIZED      SDL_WINDOWEVENT_RESIZED
 #define SDL2_WINDOWEVENT_SIZE_CHANGED SDL_WINDOWEVENT_SIZE_CHANGED
 #define SDL2_WINDOWEVENT_FOCUS_LOST   SDL_WINDOWEVENT_FOCUS_LOST
@@ -122,7 +125,12 @@ typedef struct SDL2_Rect     SDL2_Rect;
 #define SDL2_MOUSEBUTTONUP   0x402u
 #define SDL2_MOUSEWHEEL      0x403u
 
+/* SDL_Keymod values (left and right key) */
+#define SDL2_KMOD_CTRL       0x00C0u
+#define SDL2_KMOD_ALT        0x0300u
+
 /* SDL_WindowEventID values */
+#define SDL2_WINDOWEVENT_EXPOSED      3
 #define SDL2_WINDOWEVENT_RESIZED      5
 #define SDL2_WINDOWEVENT_SIZE_CHANGED 6
 #define SDL2_WINDOWEVENT_FOCUS_LOST   13
@@ -353,6 +361,14 @@ static graphlib_key_callback_t g_key_callback = NULL;
 static graphlib_text_callback_t g_text_callback = NULL;
 static graphlib_mouse_callback_t g_mouse_callback = NULL;
 
+/* Hotkey, input grab and overlay, i.e. for the emulator menu */
+static int g_hotkey = 0;
+static void (*g_hotkey_callback)(void) = NULL;
+static int g_grabbed = 0;
+static graphlib_key_callback_t g_grab_key = NULL;
+static graphlib_text_callback_t g_grab_text = NULL;
+static const graphlib_pixel_t *g_overlay = NULL;
+
 /* -------------------------------------------------------------------------
  * Public API
  * ---------------------------------------------------------------------- */
@@ -462,16 +478,31 @@ void graphlib_update(void)
         return;
     }
 
-    /* Upload framebuffer to the streaming texture */
+    /* Upload framebuffer (or what replaces it) to the streaming texture */
     g_sdl.UpdateTexture(
         g_texture, NULL,
-        g_framebuffer,
+        g_overlay ? g_overlay : g_framebuffer,
         GRAPHLIB_WIDTH * (int)sizeof(graphlib_pixel_t)
     );
 
     g_sdl.RenderClear(g_renderer);
     g_sdl.RenderCopy(g_renderer, g_texture, NULL, NULL);
     g_sdl.RenderPresent(g_renderer);
+}
+
+static void send_key(int keycode, int scancode, int pressed)
+{
+    graphlib_key_callback_t cb = g_grabbed ? g_grab_key : g_key_callback;
+    if (cb) {
+        cb(keycode, scancode, pressed);
+    }
+}
+
+static int is_hotkey(const SDL2_KeyboardEvent *key)
+{
+    return g_hotkey_callback && (int)key->keysym.sym == g_hotkey &&
+           (key->keysym.mod & SDL2_KMOD_CTRL) &&
+           !(key->keysym.mod & SDL2_KMOD_ALT);
 }
 
 int graphlib_poll_events(void)
@@ -497,57 +528,62 @@ int graphlib_poll_events(void)
                     g_key_callback(0, -1, 0);
                 return 1;
             }
-            if (event.window.event == SDL2_WINDOWEVENT_RESIZED ||
+            if (event.window.event == SDL2_WINDOWEVENT_EXPOSED ||
+                event.window.event == SDL2_WINDOWEVENT_RESIZED ||
                 event.window.event == SDL2_WINDOWEVENT_SIZE_CHANGED) {
                 /* Re-render the current framebuffer contents at the new size */
                 graphlib_update();
             }
-            if (event.window.event == SDL2_WINDOWEVENT_FOCUS_LOST && g_key_callback)
-                g_key_callback(0, -1, 0);
+            if (event.window.event == SDL2_WINDOWEVENT_FOCUS_LOST)
+                send_key(0, -1, 0);
             break;
 
         case SDL2_KEYDOWN:
-            if (g_key_callback) {
-                g_key_callback(
-                    (int)event.key.keysym.sym,
-                    (int)event.key.keysym.scancode,
-                    event.key.repeat ? 2 : 1
-                );
+            if (is_hotkey(&event.key)) {
+                if (!event.key.repeat)
+                    g_hotkey_callback();
+                break;
             }
+            send_key(
+                (int)event.key.keysym.sym,
+                (int)event.key.keysym.scancode,
+                event.key.repeat ? 2 : 1
+            );
             break;
 
         case SDL2_KEYUP:
-            if (g_key_callback) {
-                g_key_callback(
-                    (int)event.key.keysym.sym,
-                    (int)event.key.keysym.scancode,
-                    0
-                );
-            }
+            send_key(
+                (int)event.key.keysym.sym,
+                (int)event.key.keysym.scancode,
+                0
+            );
             break;
 
         case SDL2_TEXTINPUT:
-            if (g_text_callback) {
+        {
+            graphlib_text_callback_t cb = g_grabbed ? g_grab_text : g_text_callback;
+            if (cb) {
                 event.text.text[sizeof(event.text.text) - 1] = '\0';
-                g_text_callback(event.text.text);
+                cb(event.text.text);
             }
             break;
+        }
 
         case SDL2_MOUSEMOTION:
-            if (g_mouse_callback)
+            if (g_mouse_callback && !g_grabbed)
                 g_mouse_callback(GRAPHLIB_MOUSE_MOVE,
                                  event.motion.xrel, event.motion.yrel);
             break;
 
         case SDL2_MOUSEBUTTONDOWN:
         case SDL2_MOUSEBUTTONUP:
-            if (g_mouse_callback)
+            if (g_mouse_callback && !g_grabbed)
                 g_mouse_callback(GRAPHLIB_MOUSE_BUTTON, event.button.button,
                                  event.type == SDL2_MOUSEBUTTONDOWN);
             break;
 
         case SDL2_MOUSEWHEEL:
-            if (g_mouse_callback)
+            if (g_mouse_callback && !g_grabbed)
                 g_mouse_callback(GRAPHLIB_MOUSE_WHEEL,
                                  event.wheel.x, event.wheel.y);
             break;
@@ -556,9 +592,29 @@ int graphlib_poll_events(void)
             break;
         }
     }
-    if (g_key_callback)
-        g_key_callback(0, -2, 0);
+    send_key(0, -2, 0);
     return 0;
+}
+
+void graphlib_set_hotkey(int keycode, void (*cb)(void))
+{
+    g_hotkey = keycode;
+    g_hotkey_callback = cb;
+}
+
+void graphlib_grab_input(graphlib_key_callback_t key, graphlib_text_callback_t text)
+{
+    int grab = key || text;
+    if (grab && !g_grabbed && g_key_callback)
+        g_key_callback(0, -1, 0);
+    g_grabbed = grab;
+    g_grab_key = key;
+    g_grab_text = text;
+}
+
+void graphlib_set_overlay(const graphlib_pixel_t *pixels)
+{
+    g_overlay = pixels;
 }
 
 void graphlib_set_key_callback(graphlib_key_callback_t cb)
@@ -607,6 +663,9 @@ void graphlib_cleanup(void)
     g_key_callback = NULL;
     g_text_callback = NULL;
     g_mouse_callback = NULL;
+    g_hotkey_callback = NULL;
+    graphlib_grab_input(NULL, NULL);
+    g_overlay = NULL;
 }
 
 void graphlib_delay(unsigned int ms)

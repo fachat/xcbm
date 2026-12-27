@@ -16,10 +16,10 @@ char *logout_x(const char *file, int line, int level, char *format, ...) {
 	(void)file; (void)line; (void)level; (void)format;
 	return NULL;
 }
-trap_t *add_mem_trap(bank_t *b, scnt a, void (*f)(CPU *, scnt), const char *n) {
+trap_t *add_mem_trap(bank_t *b, saddr a, void (*f)(CPU *, scnt), const char *n) {
 	(void)b; (void)a; (void)f; (void)n; return NULL;
 }
-trap_t *rm_mem_trap(bank_t *b, scnt a) { (void)b; (void)a; return NULL; }
+trap_t *rm_mem_trap(bank_t *b, saddr a) { (void)b; (void)a; return NULL; }
 scnt bank_mem_peek(bank_t *b, saddr a) { (void)b; (void)a; return 0; }
 void bank_mem_poke(bank_t *b, saddr a, scnt v) { (void)b; (void)a; (void)v; }
 void mon_register_bank(bank_t *b) { (void)b; }

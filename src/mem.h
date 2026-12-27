@@ -25,8 +25,8 @@ struct trap_s {
 
 struct bank_s {
 		const char	*name;
-		trap_t* 	(*addtrap)(bank_t *bank, scnt trapaddr, void (*execaddr)(CPU *cpu, scnt addr), const char *name);
-		trap_t* 	(*rmtrap)(bank_t *bank, scnt trapaddr);
+		trap_t* 	(*addtrap)(bank_t *bank, saddr trapaddr, void (*execaddr)(CPU *cpu, scnt addr), const char *name);
+		trap_t* 	(*rmtrap)(bank_t *bank, saddr trapaddr);
 		scnt		(*peek)(bank_t *bank, saddr addr);
 		void		(*poke)(bank_t *bank, saddr addr, scnt val);
 		void		*map;	// either ptr to memmap_t array (cpu bank), or meminfo_t array (mem bank), 
@@ -73,11 +73,11 @@ extern memmap_t cpumap[];
 /* Funktions- und Speicheradressen fr 6502-Speicherzugriffe */
 
 // default add/rm trap functions for CPU bank and memory banks respectively
-trap_t *add_cpu_trap(bank_t *bank, scnt trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name);
-trap_t *rm_cpu_trap(bank_t *bank, scnt trapaddr);
+trap_t *add_cpu_trap(bank_t *bank, saddr trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name);
+trap_t *rm_cpu_trap(bank_t *bank, saddr trapaddr);
 
-trap_t *add_mem_trap(bank_t *bank, scnt trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name);
-trap_t *rm_mem_trap(bank_t *bank, scnt trapaddr);
+trap_t *add_mem_trap(bank_t *bank, saddr trapaddr, void (*exec)(CPU *cpu, scnt addr), const char *name);
+trap_t *rm_mem_trap(bank_t *bank, saddr trapaddr);
 
 scnt bank_mem_peek(bank_t *bank, saddr addr);
 void bank_mem_poke(bank_t *bank, saddr addr, scnt val);
@@ -159,7 +159,7 @@ static inline void setbyt(saddr a, scnt b) {
         }
 }
 
-static inline void (*trap6502(scnt a))(CPU*,scnt) {
+static inline void (*trap6502(saddr a))(CPU*,scnt) {
 	register scnt bank =  a >> 12;
 	register scnt offset = a & 0xfff;
 	memmap_t *cpupage = &cpumap[bank];

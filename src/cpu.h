@@ -34,6 +34,9 @@ int cpu_is_irq();
 // log CPU registers 
 int cpu_log(CPU *cpu, char *line, int maxlen);
 
+// same for the trace output of the monitor, short enough for a line together with the disassembly
+int cpu_log_short(CPU *cpu, char *line, int maxlen);
+
 // print disassembly to line buffer
 int cpu_dis(bank_t *bank, int addr, unsigned char *stat, char *line, int maxlen);
 

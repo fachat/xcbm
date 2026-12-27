@@ -59,6 +59,8 @@ int main(int argc, char *argv[])
 
 	mem_init();
 
+	config_load_saved("c64", argc, argv);
+
         int e = config_parse(argc, argv);
         if (e < 0) {
                 exit(1);

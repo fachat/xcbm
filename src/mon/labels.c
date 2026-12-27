@@ -92,7 +92,7 @@ static config_t label_pars[] = {
 
 void label_init() {
 	
-	labels = malloc(sizeof(const char*) * 65536);
+	labels = calloc(65536, sizeof(const char*));
 
 	config_register(label_pars);
 }

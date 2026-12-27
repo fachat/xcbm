@@ -104,9 +104,31 @@ int graphlib_poll_events(void);
  */
 void graphlib_set_key_callback(graphlib_key_callback_t cb);
 
+/**
+ * Call cb when Ctrl and the key with the given keycode are pressed (without
+ * Alt). The registered callbacks do not see this key press.
+ *
+ * @param keycode  SDL virtual key code, i.e. lower case ASCII for letters
+ */
+void graphlib_set_hotkey(int keycode, void (*cb)(void));
+
 /** Receive UTF-8 text committed by the host keyboard or input method. */
 typedef void (*graphlib_text_callback_t)(const char *text);
 void graphlib_set_text_callback(graphlib_text_callback_t cb);
+
+/**
+ * Send all keyboard input to the given callbacks instead of the registered
+ * ones, which first get the "focus lost" event (scancode -1) to release their
+ * keys. Mouse events are dropped. The hotkey still works.
+ * With NULL, the input goes to the registered callbacks again.
+ */
+void graphlib_grab_input(graphlib_key_callback_t key, graphlib_text_callback_t text);
+
+/**
+ * Display the given pixels (same format as the framebuffer) instead of the
+ * framebuffer, until called with NULL. Needs graphlib_update() to be shown.
+ */
+void graphlib_set_overlay(const graphlib_pixel_t *pixels);
 
 /**
  * Mouse callback type.

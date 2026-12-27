@@ -1,0 +1,114 @@
+/* Emulator menu in the display window: hotkey, input grab and overlay */
+#include <assert.h>
+#include <curses.h>
+#include <stdio.h>
+#include <string.h>
+#include <SDL2/SDL.h>
+
+#include "graphlib.h"
+#include "menu.h"
+#include "sdlmenu.h"
+
+static const menu_display_t *display;
+static int requests, keys, texts, releases;
+
+/* instead of menu.c */
+void menu_set_display(const menu_display_t *disp) { display = disp; }
+void menu_request(void) { requests++; }
+
+static void emu_key(int keycode, int scancode, int pressed) {
+	if (scancode == -1) releases++;
+	else if (scancode >= 0) keys++;
+}
+static void emu_text(const char *text) { texts++; }
+
+static void push_key(int down, int sym, int mod, int repeat) {
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+	e.key.repeat = repeat;
+	e.key.keysym.sym = sym;
+	e.key.keysym.scancode = SDL_GetScancodeFromKey(sym);
+	e.key.keysym.mod = mod;
+	assert(SDL_PushEvent(&e) == 1);
+}
+
+static void push_text(const char *text) {
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = SDL_TEXTINPUT;
+	strcpy(e.text.text, text);
+	assert(SDL_PushEvent(&e) == 1);
+}
+
+int main(void) {
+	static graphlib_pixel_t before[GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT];
+	static menu_screen_t scr;
+	graphlib_pixel_t *fb;
+
+	assert(graphlib_init() == 0);
+	graphlib_poll_events();
+	graphlib_set_key_callback(emu_key);
+	graphlib_set_text_callback(emu_text);
+	sdlmenu_init();
+	assert(display);
+	display->set_esc('p');
+
+	/* only Ctrl-P opens the menu, and the machine does not see it */
+	push_key(1, SDLK_p, 0, 0);
+	push_key(1, SDLK_p, KMOD_LCTRL | KMOD_RALT, 0);
+	push_key(1, SDLK_o, KMOD_LCTRL, 0);
+	assert(graphlib_poll_events() == 0);
+	assert(requests == 0 && keys == 3);
+	push_key(1, SDLK_p, KMOD_RCTRL, 0);
+	push_key(1, SDLK_p, KMOD_RCTRL, 1);
+	assert(graphlib_poll_events() == 0);
+	assert(requests == 1 && keys == 3);
+
+	/* the framebuffer of the machine is left alone */
+	fb = graphlib_get_framebuffer();
+	memset(fb, 0x5a, sizeof(before));
+	memcpy(before, fb, sizeof(before));
+	releases = 0;
+	display->open();
+	assert(releases == 1);
+	scr.rows = MENU_ROWS;
+	scr.cols = MENU_COLS;
+	memset(scr.ch, 'A', sizeof(scr.ch));
+	display->show(&scr);
+	/* largest size, as used by the monitor */
+	scr.rows = MENU_CON_ROWS;
+	scr.cols = MENU_CON_COLS;
+	display->show(&scr);
+	assert(!memcmp(before, fb, sizeof(before)));
+
+	/* keys only go to the menu, repeats of the hotkey do not close it */
+	assert(display->getkey() == ERR);
+	push_key(1, SDLK_p, KMOD_LCTRL, 1);
+	assert(display->getkey() == ERR);
+	push_key(1, SDLK_t, 0, 0);
+	push_text("t");
+	push_key(0, SDLK_t, 0, 0);
+	push_key(1, SDLK_DOWN, 0, 0);
+	push_key(1, SDLK_RETURN, 0, 0);
+	push_key(1, SDLK_ESCAPE, 0, 0);
+	push_key(1, SDLK_p, KMOD_LCTRL, 0);
+	assert(display->getkey() == 't');
+	assert(display->getkey() == KEY_DOWN);
+	assert(display->getkey() == '\r');
+	assert(display->getkey() == 27);
+	assert(display->getkey() == ('p' & 0x1f));
+	assert(display->getkey() == ERR);
+	assert(requests == 1 && keys == 3 && texts == 0);
+
+	/* and to the machine again when it is closed */
+	display->close();
+	push_key(1, SDLK_t, 0, 0);
+	push_text("t");
+	assert(graphlib_poll_events() == 0);
+	assert(keys == 4 && texts == 1);
+
+	graphlib_cleanup();
+	puts("menu tests passed");
+	return 0;
+}

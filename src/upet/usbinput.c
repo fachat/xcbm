@@ -9,7 +9,7 @@
  *	Ctrl-Alt-U	switch the keys between USB and PET keyboard
  *	Ctrl-Alt-G	capture / release the mouse
  *	Ctrl-Alt-D	disconnect / connect the USB port
- * On the terminal, these are in the Ctrl-P menu ('u' and 'd').
+ * 'u' and 'd' are also in the emulator menu (Ctrl-P).
  */
 
 #include <curses.h>
@@ -188,19 +188,27 @@ static void usb_irq(int active) {
 	cpu_set_irq(USB_INT_MASK, active);
 }
 
-static int cmd_keys(void) {
+static int cmd_keys(int arg) {
 	switch_keys();
-	return ERR;
+	return CFG_STAY;
 }
 
-static int cmd_plug(void) {
+static const char *value_keys(int arg) {
+	return keys_to_usb ? "USB" : "PET";
+}
+
+static int cmd_plug(int arg) {
 	switch_plug();
-	return ERR;
+	return CFG_STAY;
+}
+
+static const char *value_plug(int arg) {
+	return usb_is_plugged() ? "connected" : "disconnected";
 }
 
 static cfgmode_t cmds[] = {
-	{ "u", cmd_keys, "Switch the keys between the USB (-U kbd) and the PET keyboard" },
-	{ "d", cmd_plug, "Disconnect / connect the USB port" },
+	{ "u", cmd_keys, "Keys go to the USB (-U kbd) or the PET keyboard", value_keys },
+	{ "d", cmd_plug, "USB port", value_plug },
 	{ NULL }
 };
 

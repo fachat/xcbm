@@ -1,5 +1,7 @@
 
 
+#include <stdio.h>
+
 typedef struct config_s {
 	// long name of the config (used with --)
 	// if NULL, ends a list of config items
@@ -19,15 +21,52 @@ typedef struct config_s {
 /* configure a list of config options. Last entry in pars array has lname == NULL */
 void config_register(config_t *pars);
 
-/* commands of the pause/config mode menu */
-typedef struct {
+/* entries of the emulator menu */
+typedef struct cfgmode_s {
 	const char	*opts;		// one or more characters that trigger the cmd
-	int		(*cmd)(void);	// function to execute, returns a key or ERR
-	const char	*desc;		// description of the command (for help)
+	// function to execute, gets arg. Returns CFG_STAY to stay in the menu, or CFG_LEAVE
+	int		(*cmd)(int arg);
+	const char	*desc;		// description of the command
+	// if not NULL, this is a setting, and the function returns its current value
+	const char	*(*value)(int arg);
+	int		arg;
+	// if not NULL, this opens another menu with these entries (cmd is not used)
+	struct cfgmode_s *sub;
 } cfgmode_t;
 
-/* add commands to the menu (one table only). Last entry has opts == NULL */
+#define	CFG_STAY	0
+#define	CFG_LEAVE	1
+
+/* add commands to the menu. Last entry has opts == NULL */
 void config_register_cmds(cfgmode_t *cmds);
+
+/* menu command: restart the emulator with the current settings */
+int config_cmd_restart(int arg);
+
+/* show a message in the menu, until the next key */
+void config_message(const char *format, ...);
+
+/*
+ * System options that can be saved from the menu, and are loaded again at the
+ * next start. The file has one line name=value for each of them (or more, e.g.
+ * for the breakpoints)
+ */
+typedef struct {
+	const char	*name;
+	// write all lines
+	void		(*save)(FILE *fp, const char *name);
+	// evaluate the value from a line. Returns 0 if ok; must not print anything,
+	// as this is also called from the menu
+	int		(*load)(const char *value);
+	// set to the default. Also called before the lines are loaded
+	void		(*reset)(void);
+} config_saved_t;
+
+void config_register_saved(const config_saved_t *saved);
+
+/* load the saved options for this emulator (name for the file). To be called before
+   config_parse(), so that the command line overrides the saved options */
+void config_load_saved(const char *emuname, int argc, char *argv[]);
 
 void config_print();
 

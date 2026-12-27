@@ -63,6 +63,12 @@ scnt io_rd(scnt);
 scnt io_peek(scnt);
 int io_init(BUS *);
 
+/* referenced by the option and menu tables in upetemu.c, but not used here */
+void sdcard_set_path(const char *path) { (void)path; abort(); }
+void sdcard_attach(void) { abort(); }
+int config_cmd_restart(int arg) { (void)arg; abort(); }
+void config_message(const char *format, ...) { (void)format; abort(); }
+
 int main(int argc, char **argv) {
 	BUS bus;
 	FILE *capture;

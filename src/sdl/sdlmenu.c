@@ -1,0 +1,172 @@
+/*
+ * Emulator menu and monitor in the display window
+ *
+ * This uses its own font and its own pixel buffer (graphlib overlay), so it
+ * neither depends on nor changes anything of the emulated video.
+ */
+
+#include <curses.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "graphlib.h"
+#include "menu.h"
+#include "menufont.h"
+#include "sdlmenu.h"
+
+#define	MAX_ROW_HEIGHT	20		/* some space between the lines */
+
+#define	COL_BACK	GRAPHLIB_RGB(0x00, 0x00, 0x40)
+#define	COL_TEXT	GRAPHLIB_RGB(0xc0, 0xc0, 0xc0)
+#define	COL_BOLD	GRAPHLIB_RGB(0xff, 0xff, 0xff)
+
+/* SDL keycodes for non-printing keys encode their SDL scancode. */
+#define SDL_SPECIAL(scan) (0x40000000 | (scan))
+
+static graphlib_pixel_t pixels[GRAPHLIB_HEIGHT * GRAPHLIB_WIDTH];
+
+#define	QUEUE_SIZE	128
+static int queue[QUEUE_SIZE];
+static int queue_len;
+
+static void put_key(int key) {
+	if (queue_len < QUEUE_SIZE) {
+		queue[queue_len++] = key;
+	}
+}
+
+/* printable characters come as text, as only this knows the keyboard layout */
+static void text_event(const char *text) {
+	for (; *text; text++) {
+		if (*text >= 32 && *text < 127) {
+			put_key(*text);
+		}
+	}
+}
+
+static void key_event(int keycode, int scancode, int pressed) {
+	if (!pressed) {
+		return;
+	}
+	switch (keycode) {
+	case SDL_SPECIAL(82): put_key(KEY_UP); return;
+	case SDL_SPECIAL(81): put_key(KEY_DOWN); return;
+	case SDL_SPECIAL(80): put_key(KEY_LEFT); return;
+	case SDL_SPECIAL(79): put_key(KEY_RIGHT); return;
+	case SDL_SPECIAL(75): put_key(KEY_PPAGE); return;
+	case SDL_SPECIAL(78): put_key(KEY_NPAGE); return;
+	case 8: put_key(KEY_BACKSPACE); return;
+	case 127: put_key(KEY_DC); return;
+	}
+	if (pressed == 2) {
+		return;
+	}
+	switch (keycode) {
+	case 13: case SDL_SPECIAL(88): put_key('\r'); break;
+	case 27: put_key(27); break;
+	case SDL_SPECIAL(74): put_key(KEY_HOME); break;
+	case SDL_SPECIAL(77): put_key(KEY_END); break;
+	}
+}
+
+/* the hotkey opens the menu, and closes it again */
+static int menu_active;
+static char esc;
+
+static void hotkey_event(void) {
+	if (menu_active) {
+		put_key(esc & 0x1f);
+	} else {
+		menu_request();
+	}
+}
+
+static void sdl_set_esc(char c) {
+	esc = c;
+	graphlib_set_hotkey(c, hotkey_event);
+}
+
+static void sdl_open(void) {
+	queue_len = 0;
+	menu_active = 1;
+	memset(pixels, COL_BACK, sizeof(pixels));
+	graphlib_grab_input(key_event, text_event);
+	graphlib_set_overlay(pixels);
+}
+
+static void sdl_show(const menu_screen_t *scr) {
+	int r, c, x, y;
+	int height = GRAPHLIB_HEIGHT / scr->rows;
+	int left = (GRAPHLIB_WIDTH - scr->cols * MENUFONT_WIDTH) / 2;
+	int top, glyph_y;
+
+	if (height > MAX_ROW_HEIGHT) {
+		height = MAX_ROW_HEIGHT;
+	}
+	top = (GRAPHLIB_HEIGHT - scr->rows * height) / 2;
+	glyph_y = (height - MENUFONT_HEIGHT) / 2;
+
+	for (r = 0; r < scr->rows; r++) {
+		for (c = 0; c < scr->cols; c++) {
+			int ch = (unsigned char)scr->ch[r][c];
+			int attr = scr->attr[r][c];
+			graphlib_pixel_t fg = attr & MENU_BOLD ? COL_BOLD : COL_TEXT;
+			graphlib_pixel_t bg = COL_BACK;
+			graphlib_pixel_t *p = pixels
+				+ (top + r * height) * GRAPHLIB_WIDTH
+				+ left + c * MENUFONT_WIDTH;
+
+			if (attr & MENU_REVERSE) {
+				bg = fg;
+				fg = COL_BACK;
+			}
+			if (ch < MENUFONT_FIRST || ch > MENUFONT_LAST) {
+				ch = '?';
+			}
+			for (y = 0; y < height; y++, p += GRAPHLIB_WIDTH) {
+				int g = y - glyph_y;
+				int bits = (g >= 0 && g < MENUFONT_HEIGHT)
+					? menufont[ch - MENUFONT_FIRST][g] : 0;
+				for (x = 0; x < MENUFONT_WIDTH; x++) {
+					p[x] = bits & (0x80 >> x) ? fg : bg;
+				}
+			}
+		}
+	}
+	graphlib_update();
+}
+
+static int sdl_getkey(void) {
+	int key;
+
+	if (!queue_len && graphlib_poll_events()) {
+		/* window closed, same as while the emulation runs */
+		exit(EXIT_SUCCESS);
+	}
+	if (!queue_len) {
+		return ERR;
+	}
+	key = queue[0];
+	memmove(queue, queue + 1, --queue_len * sizeof(queue[0]));
+	return key;
+}
+
+static void sdl_close(void) {
+	graphlib_set_overlay(NULL);
+	graphlib_grab_input(NULL, NULL);
+	menu_active = 0;
+}
+
+static const menu_display_t sdl_display = {
+	sdl_open,
+	sdl_show,
+	sdl_getkey,
+	sdl_close,
+	sdl_set_esc
+};
+
+void sdlmenu_init(void) {
+	if (graphlib_get_framebuffer()) {
+		menu_set_display(&sdl_display);
+	}
+}

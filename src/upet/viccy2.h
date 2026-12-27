@@ -16,6 +16,19 @@ unsigned int viccy2_frame_rate(void);
 typedef void (*viccy2_text_callback_t)(const uchar *cells);
 void viccy2_set_text_callback(viccy2_text_callback_t cb);
 
+/*
+ * The vertical sync, also the screen interrupt of the PET. Called with 1 at its
+ * start, and 0 at its end
+ */
+void viccy2_set_vsync_callback(void (*cb)(int active));
+
+/*
+ * Clock with the time of the current CPU access, in units of the video clock (54 MHz,
+ * or 50 MHz for the CPLD), counted from 0 together with the alarm clock. Without
+ * it, the alarm clock is used, with a resolution of only 27 pixels.
+ */
+void viccy2_set_clock(unsigned long long (*cb)(void));
+
 /* CRTC emulation */
 void viccy2_wr(scnt, scnt);
 scnt viccy2_rd(scnt);

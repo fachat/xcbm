@@ -361,6 +361,7 @@ int main(int argc, char *argv[])
 		graphlib_cleanup();
 		exit(EXIT_FAILURE);
 	}
+	viccy2_set_clock(cpu_get_qclk);
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), have_display);
 	key_init(cpu->bus);	
 	// the boot menu runs in native mode: shifted digits as PET shift + digit

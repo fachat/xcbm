@@ -8,7 +8,7 @@
  * hang can be located.
  *
  * usage: test_burnin [-H hwopts] [-R spi.rom] [-d romdir] [-k keys]
- *                    [-K runkeys] [-p cycles] [-8 0=dir]
+ *                    [-K runkeys] [-p cycles] [-8 0:dir]
  *                    <prgfile> <inject_cycles> <stop_cycles> [start_addr]
  *
  * With start_addr 0, the PRG is only loaded (and the BASIC end pointer set);
@@ -289,6 +289,7 @@ int main(int argc, char *argv[]) {
 	// the RTC runs on the emulated time (or the host clock with -H REALCLK)
 	upet_rtc_set_clock();
 	video_init(cpu->bus, 1000000/50);
+	viccy2_set_clock(cpu_get_qclk);
 	viccy2_init(&cpu->bus->actx, mem_video_ram(), 0);
 	key_init(cpu->bus);
 	// the boot menu runs in native mode: shifted digits as PET shift + digit

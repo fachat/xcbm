@@ -122,10 +122,11 @@ static void test_text_modes(void) {
 	memory[0xc000] = 0x86;
 	memory[0xf010] = 0x40;
 	tick(&ctx);
-	assert(AT(0) == 0x12 && AT(1) == 0x16);
+	/* attribute bit 7 is not used: the character set is selected globally */
+	assert(AT(0) == 0x16 && AT(1) == 0x12);
 	viccy2_set_charset(1);
 	tick(&ctx);
-	assert(AT(0) == 0x16 && AT(1) == 0x12);
+	assert(AT(0) == 0x12 && AT(1) == 0x16);
 	viccy2_set_charset(0);
 	put(32, 0x14);
 	memory[0xc000] = 0x76;
@@ -150,7 +151,7 @@ static void test_text_modes(void) {
 	put(1, 1);
 	put(22, 5);
 	tick(&ctx);
-	assert(AT(4) == 0x14 && AT(5) == 0x12 && AT(6) == 0x12);
+	assert(AT(4) == 0x14 && AT(5) == 0x14 && AT(6) == 0x12);
 	put(22, 8);
 	put(32, 0x11);
 	memory[0xc000] = 0x26;
@@ -174,7 +175,9 @@ static void test_text_modes(void) {
 	memory[0xe010] = 0x1b;
 	put(25, 1);
 	tick(&ctx);
-	assert(AT(0) == 0x12 && AT(3) == 0x13);
+	/* left of the shifted character, the shift register is filled with ones.
+	   The colour is the one last fetched, i.e. from the line above the window */
+	assert(AT(0) == 0x10 && AT(1) == 0x12 && AT(3) == 0x13);
 	viccy2_set_control(0x80);
 	tick(&ctx);
 	assert(AT(0) == 0x15);
@@ -187,10 +190,15 @@ static void test_bitmap_and_sprite(void) {
 	put(32, 0x12);
 	tick(&ctx);
 	assert(AT(0) == 0x11 && AT(1) == 0x12);
-	memory[0xc000] = 0x76;
+	/* the underline, reverse and blink attributes also apply to the bitmap */
+	memory[0xc000] = 0x26;
 	put(32, 0x13);
 	tick(&ctx);
+	assert(AT(0) == 0x16 && AT(1) == 0x16);
+	memory[0xc000] = 6;
+	tick(&ctx);
 	assert(AT(0) == 0x16 && AT(1) == 0x12);
+	memory[0xc000] = 0x76;
 	put(32, 0x16);
 	tick(&ctx);
 	assert(AT(0) == 0x16 && AT(1) == 0x17);
@@ -229,7 +237,7 @@ static void test_raster_split(void) {
 	alarm_context_t ctx;
 	setup(&ctx);
 	put(6, 3);
-	put(30, ORIGIN_LINE + 1);
+	put(30, ORIGIN_LINE);	/* takes effect in the line after the match */
 	put(31, 0);
 	put(40, 1);
 	put(12, 0x81);
@@ -246,7 +254,9 @@ static void test_raster_split(void) {
 	viccy2_init(&ctx, memory, 0);
 	put(8, 2);		/* interlace: match on even lines, too */
 	put(35, 1);		/* raster match on line 0 */
-	advance_clock(&ctx, 1);
+	advance_clock(&ctx, 19990);
+	assert(!irq);
+	advance_clock(&ctx, 11);
 	assert(irq && (get(36) & 1));
 	put(36, 1);
 	assert(!irq);
@@ -264,7 +274,7 @@ static void test_midframe_resolution_switch(void) {
 	put(8, 0x80);
 	put(6, 3);
 	put(9, 7);
-	put(23, 7);
+	put(23, 8);	/* first row of a character that is blank */
 	memory[0x8001] = 2;
 	memory[0x8002] = 3;
 	for (y = 0; y < 8; y++) {
@@ -289,11 +299,12 @@ static void test_midframe_resolution_switch(void) {
 	setup(&ctx);
 	put(8, 0x80);
 	put(9, 1);
-	put(23, 1);
+	put(23, 2);
 	memory[0xe010] = 0x80;
 	memory[0xe011] = 0x40;
-	for (y = 0; y < ORIGIN_LINE + 1; y++) next_line(&ctx);
-	put(8, 0x83);
+	for (y = 0; y < ORIGIN_LINE; y++) next_line(&ctx);
+	put(8, 0x83);		/* in the first line of the display */
+	next_line(&ctx);
 	next_line(&ctx);
 	assert(AT(0) == 0x11);
 	assert(AT(GRAPHLIB_WIDTH) == 0x12);
@@ -309,18 +320,27 @@ static void test_raster_coordinates_and_sync(void) {
 	put(30, 35);
 	put(35, 1);
 	memory[0x8001] = 1;
-	for (i = 0; i <= 35; i++) next_line(&ctx);
+	for (i = 0; i < 35; i++) next_line(&ctx);
+	/* the start of rasterline 35 */
 	assert(irq && get(30) == 35 && get(31) == 0);
+	next_line(&ctx);
 	/* rasterline 35 is the first of the display, and line 35 - 18 on screen */
 	assert(PIXEL(ORIGIN_X, 17) == 0x11);
 	assert(PIXEL(ORIGIN_X, 16) == 0x15);
 	put(26, 0x62);
-	advance_clock(&ctx, ctx.next_alarm->clk - ctx.clk - 5);
-	assert(!(get(37) & 0x40));
-	advance_clock(&ctx, 1);
+	/* r37 bit 6 is 0 during the horizontal sync only */
+	advance_clock(&ctx, 15);
 	assert(get(37) & 0x40);
+	for (i = 0; get(37) & 0x40; i++) {
+		assert(i < 32);
+		advance_clock(&ctx, 1);
+	}
+	for (i = 0; !(get(37) & 0x40); i++) {
+		assert(i < 6);
+		advance_clock(&ctx, 1);
+	}
+	assert(i > 0);
 	next_line(&ctx);
-	assert(!(get(37) & 0x40));
 	assert(PIXEL(ORIGIN_X, 18) == 0x16);
 }
 
@@ -334,8 +354,8 @@ static void test_split_match_latched(void) {
 	put(12, 0x81);
 	put(13, 0);
 	put(40, 0x80);
-	memory[0x8101] = 1;
-	for (i = 0; i <= ORIGIN_LINE + 10; i++) next_line(&ctx);
+	memory[0x8100] = 1;
+	for (i = 0; i < ORIGIN_LINE + 11; i++) next_line(&ctx);
 	put(30, ORIGIN_LINE + 30);
 	next_line(&ctx);
 	assert(AT(11 * GRAPHLIB_WIDTH) == 0x11);

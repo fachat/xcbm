@@ -55,7 +55,8 @@ void vset_width(scnt w) { (void)w; }
 void spi_ipl(uchar *v) { (void)v; }
 graphlib_pixel_t *graphlib_get_framebuffer(void) { return pixels; }
 void graphlib_update(void) {
-	static const uchar expected[] = {0, 0, 0xff, 0xff, 0, 0, 0x49, 0x49};
+	/* bit pairs 00 (attribute b4-7), 01, 10 (r33) and 11 (attribute b0-3) */
+	static const uchar expected[] = {2, 2, 0xff, 0xff, 0, 0, 0x49, 0x49};
 	const uchar *cell = pixels + 192 * GRAPHLIB_WIDTH + 39 + 43 * 8;
 	display_frames++;
 	if ((frame_irq_mask & 7) == 7) scroll_frames++;
@@ -193,7 +194,8 @@ int main(int argc, char **argv) {
 	assert(display_frames >= 100);
 	assert(mc_writes >= 3 && scroll_writes >= 3);
 	assert(mode3 >= 3 && mode3_exit >= 3 && later_writes >= 3);
-	assert(scroll_frames >= 20 && scroll_incomplete <= 2);
+	/* only where a part of the demo starts or ends in the middle of a frame */
+	assert(scroll_frames >= 20 && scroll_incomplete * 10 <= scroll_frames);
 	assert(row50_frames >= 20 && row50_glyph_frames >= 20 && multicolour_frames >= 20);
 	puts("updemo integration test passed");
 	return 0;

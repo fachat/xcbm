@@ -13,6 +13,7 @@
 #define VICCY_IRQ_MASK 0x08
 
 static alarm_t v2_alarm;
+static alarm_context_t *context;
 static uchar *vram;
 static graphlib_pixel_t *pixbuf;
 static graphlib_pixel_t headless_pixels[GRAPHLIB_WIDTH * GRAPHLIB_HEIGHT];
@@ -30,13 +31,56 @@ static uchar sprite_ctrl[8];
 static unsigned int slots_per_line;
 static uchar alternate[5];
 static uchar index_reg, control, charset;
-static unsigned int rline, current_line, frame, line_fraction, raster_match, split_line;
-static int split, irq_state;
+static unsigned int rline, frame, raster_match;
+static int irq_state;
 static int cpld;		/* see below */
-/* Character position advances independently of changes to the vertical pixel scale. */
-static int display_started, display_row, display_line, display_phase;
-/* odd rasterline of a line pair: not displayed when interlace is off */
-static int rline_odd;
+
+/*
+ * Raster state
+ *
+ * As the FPGA, this does not calculate the character position from the
+ * rasterline, but uses the same counters as the VHDL code (VideoVBorder.vhd
+ * and VideoColorVGA.vhd). So when a program changes registers while the screen is
+ * displayed, the display is the same as on the real machine - e.g. a character
+ * row only ends when the row counter is _equal_ to R9.
+ * The names are those of the VHDL signals, where possible.
+ */
+/* VBorder; changed at the start of a rasterline (h_zero) only */
+static int v_state;			/* 1 = in the display, i.e. after R39 */
+static int v_next;			/* last rasterline before the display */
+static unsigned int vh_cnt;		/* character rows */
+static int text_done;			/* all rows seen: with low rows, vh_cnt wraps */
+static unsigned int rcline_cnt;		/* pixel row in the character */
+static int rline_cnt0;			/* second rasterline of a line pair */
+static int y_border;			/* vertical border */
+static int last_line_of_char, vis_line_of_char;
+static int crsr_active, uline_active, cblink_active;
+/* video and attribute address: at the start of the line, and at the start
+   of the row for the next line */
+static unsigned int vid_addr, attr_addr, vid_addr_hold, attr_addr_hold;
+/* modes, which may be replaced with the alternate values by a raster match */
+static int is_match, is_match_d;	/* raster match in this / the previous line */
+static int mode;			/* R32 b0: attribute, b1: bitmap, b2: extended */
+static int mode_set, hsync_set;		/* R32 / R25 were written in this line */
+static uchar hsync;			/* R25 */
+static int pal_alt;
+
+/* rendering of the current line */
+static int line_x;			/* pixels that are done */
+static int line_ended;			/* end of the display window is reached */
+static uchar last_attr;			/* attribute of the last character of a line */
+static int not_fetched;			/* characters that were not fetched */
+static uchar foreground[GRAPHLIB_WIDTH], border[GRAPHLIB_WIDTH], occupied[GRAPHLIB_WIDTH];
+
+/*
+ * Timing, in units of the 54 MHz video clock ("qclk"; 50 MHz for the CPLD).
+ * A pixel takes two of them. A rasterline starts with h_zero, which is left of
+ * the visible area; the raster match and its interrupt come at this time.
+ */
+static unsigned long long (*clock_cb)(void);
+static unsigned long long line_start;
+static unsigned int line_len;
+#define	PIXELS_BEFORE	46		/* from h_zero to the first visible pixel */
 
 /*
  * Position of the 720 pixel wide visible area, as measured with a simulation
@@ -58,6 +102,27 @@ static unsigned int total_lines(void) {
 
 static unsigned int visible_lines(void) {
 	return (regs[8] & 0x40) ? 480 : 576;
+}
+
+/* vertical sync, which is also the screen interrupt of the PET */
+static unsigned int first_vsync_line(void) {
+	if (cpld) return 0;
+	return (regs[8] & 0x40) ? 8 : 599;
+}
+
+static unsigned int last_vsync_line(void) {
+	if (cpld) return 3;
+	return (regs[8] & 0x40) ? 13 : 603;
+}
+
+static void (*vsync_callback)(int active);
+
+void viccy2_set_vsync_callback(void (*cb)(int active)) {
+	vsync_callback = cb;
+}
+
+void viccy2_set_clock(unsigned long long (*cb)(void)) {
+	clock_cb = cb;
 }
 
 /* number of rasterlines counted before the first visible one */
@@ -119,7 +184,10 @@ void viccy2_set_cpld(int flag) {
 
 int viccy2_is_cpld(void) { return cpld; }
 
+static void run_video(void);
+
 void viccy2_set_control(uchar value) {
+	run_video();
 	if (cpld) {
 		cpld_ctrl = value;
 		cpld_apply();
@@ -127,7 +195,10 @@ void viccy2_set_control(uchar value) {
 	}
 	control = value;
 }
-void viccy2_set_charset(uchar value) { charset = value & 1; }
+void viccy2_set_charset(uchar value) {
+	run_video();
+	charset = value & 1;
+}
 
 static unsigned int address(const uchar *p) {
 	return (p[0] << 8) | p[1];
@@ -145,9 +216,8 @@ static uchar colour(unsigned int number, int alt) {
 	return palette[(number & 15) + (alt ? 16 : 0)];
 }
 
-static void render_sprites(unsigned int y, uchar *dest, const uchar *foreground,
-			   const uchar *border) {
-	uchar occupied[GRAPHLIB_WIDTH] = {0};
+/* pixels from - to-1 of the line */
+static void render_sprites(unsigned int y, uchar *dest, int from, int to) {
 	int sprite;
 	for (sprite = 0; sprite < 8; sprite++) {
 		int flags = sprite_ctrl[sprite], fine = flags & 0x40;
@@ -169,7 +239,7 @@ static void render_sprites(unsigned int y, uchar *dest, const uchar *foreground,
 		for (x = 0; x < 24 * xs; x++) {
 			int screenx = x0 + x, bit = x / xs;
 			unsigned int bits, value, col;
-			if (screenx < 0 || screenx >= GRAPHLIB_WIDTH) continue;
+			if (screenx < from || screenx >= to) continue;
 			bits = vram[(data + row * 3 + bit / 8) & 0xffff];
 			if (flags & 8) {
 				value = (bits >> (6 - (bit & 6))) & 3;
@@ -202,184 +272,54 @@ void viccy2_set_text_callback(viccy2_text_callback_t cb) {
 	text_callback = cb;
 }
 
-static void capture_text_row(unsigned int base, int columns, int origin) {
-	int n = columns > VICCY2_TEXT_COLS ? VICCY2_TEXT_COLS : columns;
-	unsigned int start = base + (display_row - origin) * (columns + regs[27]);
+static int is_interlace(void) {
+	return cpld || (regs[8] & 0x22);	/* also with TV timing */
+}
+
+static int is_double(void) {
+	/* with TV timing, the real machine only has half of the rasterlines,
+	   which is shown as doubled lines here */
+	return (regs[8] & 1) && !(regs[8] & 0x20);
+}
+
+/* number of characters per line */
+static int num_columns(void) {
+	return is_80col() ? slots_per_line : slots_per_line >> 1;
+}
+
+/* is this rasterline displayed (and fetched) at all? Without interlace, every
+   second one stays dark, including the border and the sprites */
+static int is_line_fetched(void) {
+	return is_interlace() || !rline_cnt0;
+}
+
+static void capture_text_row(void) {
+	int n = num_columns();
 	int i;
+	if (n > VICCY2_TEXT_COLS) n = VICCY2_TEXT_COLS;
 	for (i = 0; i < n; i++)
-		text_cells[display_row * VICCY2_TEXT_COLS + i] = vram[(start + i) & 0xffff];
+		text_cells[vh_cnt * VICCY2_TEXT_COLS + i] = vram[(vid_addr + i) & 0xffff];
 }
 
-static void render_line(unsigned int y) {
-	int x, col, row, line, sx, sy;
-	int xscale = is_80col() ? 1 : 2;
-	int yscale = (regs[8] & 1) ? 1 : 2;
-	int columns = slots_per_line / xscale;
-	int height = (regs[9] & 15) + 1;
-	int left = cpld ? 40 : (regs[38] & 0x7f) * 8 + WINDOW_X;
-	int top = cpld ? regs[39] : regs[39] + 1;
-	int screen_width = columns * 8 * xscale;
-	int screen_height = regs[6] * height * yscale;
-	int mode = regs[32] & 7;
-	int altpal = (regs[32] & 0x20) != 0;
-	unsigned int base = address(&regs[12]), attrbase = address(&regs[20]);
-	int video_row_origin = 0, attr_row_origin = 0;
-	uchar hscroll = regs[25];
-	/* Lines outside the visible area only advance the counters. */
-	int screeny = cpld ? (int)((y + 8) % 480) : (int)y - (int)first_visible_line();
-	int visible = screeny >= 0 && screeny < (int)visible_lines();
-	uchar *dest = visible ? pixbuf + screeny * GRAPHLIB_WIDTH : NULL;
-	uchar foreground[GRAPHLIB_WIDTH] = {0};
-	uchar border[GRAPHLIB_WIDTH];
+/*
+ * The modes in use: at the start of the screen, or when written, those of the
+ * register. In the line after a raster match, the alternate ones if enabled in R40.
+ */
+static void update_modes(void) {
+	if (rline == 0 || mode_set)
+		mode = regs[32] & 7;
+	else if (is_match_d && (regs[40] & 0x20))
+		mode = ((regs[40] >> 2) & 1) | (regs[40] & 2) | ((regs[40] >> 1) & 4);
 
-	if (y == 0) display_started = 0;
-	else rline_odd = !rline_odd;
-	if ((int)y == top) {
-		display_started = 1;
-		rline_odd = 0;
-		display_row = display_line = display_phase = 0;
-	}
-	if (display_started && display_phase >= yscale) {
-		display_phase = 0;
-		if (++display_line >= height) {
-			display_line = 0;
-			display_row++;
-		}
-	}
+	if (rline == 0 || hsync_set)
+		hsync = regs[25];
+	else if (is_match_d && (regs[41] & 0x40))
+		hsync = alternate[4];
 
-	if (split) {
-		if (regs[40] & 0x10) altpal = 1;
-		if (regs[40] & 0x20)
-			mode = ((regs[40] >> 2) & 1) |
-			       (regs[40] & 2) | ((regs[40] >> 1) & 4);
-		if ((int)split_line > top) {
-			video_row_origin = ((int)split_line - top) / yscale / height;
-			attr_row_origin = video_row_origin;
-		}
-		if (regs[40] & 0x80) base = address(&alternate[0]);
-		else video_row_origin = 0;
-		if (regs[40] & 0x40) attrbase = address(&alternate[2]);
-		else attr_row_origin = 0;
-		if (regs[41] & 0x40) hscroll = alternate[4];
-	}
-
-	if (text_callback && vram && display_started && !(mode & 2) &&
-	    display_line == 0 && display_phase == 0 &&
-	    display_row < regs[6] && display_row < VICCY2_TEXT_ROWS)
-		capture_text_row(base, columns, video_row_origin);
-
-	if (!visible) goto next_line;
-
-	memset(border, 1, sizeof(border));
-	memset(dest, colour(regs[34], altpal), GRAPHLIB_WIDTH);
-	sy = (display_row * height + display_line) * yscale + display_phase;
-	if (vram && (regs[32] & 0x10) && !(control & 0x80) &&
-	    display_started && display_row < regs[6]) {
-		line = display_row * height + display_line;
-		if (split && (regs[41] & 0x80))
-			line += (regs[41] & 15) - (((int)split_line - top) / yscale % height);
-		line += regs[24] & 15;
-		if (line < 0) line = 0;
-		row = line / height;
-		line %= height;
-		for (x = 0; x < GRAPHLIB_WIDTH; x++) {
-			unsigned int cell, dataaddr, bits, attr = 0;
-			unsigned int fg = regs[26] >> 4, bg = regs[26] & 15;
-			int pixel, bit, mc, reverse = 0;
-
-			sx = x - left;
-			if (sx < 0 || sx >= screen_width ||
-			    ((hscroll & 0x10) && (sx < 8 * xscale ||
-			     sx >= screen_width - 8 * xscale)) ||
-			    ((regs[24] & 0x10) &&
-			     /* the vertical border covers a whole character row */
-			     (sy < height * yscale ||
-			      sy >= screen_height - height * yscale)))
-				continue;
-			border[x] = 0;
-			sx = sx / xscale - (hscroll & 15);
-			if (sx < 0) { dest[x] = colour(bg, altpal); continue; }
-			col = sx / 8;
-			pixel = sx & 7;
-			cell = row * (columns + regs[27]) + col;
-			if (mode & 5)
-				attr = vram[(attrbase + cell -
-					attr_row_origin * (columns + regs[27])) & 0xffff];
-			if (mode & 2) {
-				dataaddr = base + (row - video_row_origin) *
-					   (columns * height + regs[27]) +
-					   line * columns + col;
-				bits = vram[dataaddr & 0xffff];
-			} else {
-				unsigned int ch = vram[(base + cell -
-					video_row_origin * (columns + regs[27])) & 0xffff];
-				unsigned int set = charset;
-				if ((mode & 5) == 1 || (mode & 5) == 5)
-					set ^= attr >> 7;
-				dataaddr = ((regs[28] & 0xe0) << 8) + set * 4096 +
-					   ch * 16 + line;
-				bits = line <= (regs[23] & 31) ?
-					vram[dataaddr & 0xffff] : 0;
-			}
-			mc = (mode & 5) == 5 && ((mode & 2) || (attr & 0x20));
-			if ((mode & 5) == 1 || (mode & 5) == 5) {
-				fg = attr & 15;
-				if (!mc && !(mode & 2)) {
-					reverse = (attr & 0x40) != 0;
-					if ((mode & 5) == 1 && (attr & 0x20) &&
-					    line == (regs[29] & 31)) bits = 0xff;
-					if ((attr & 0x10) &&
-					    (frame & ((regs[24] & 0x20) ? 32 : 16)))
-						bits = 0;
-				}
-			} else if (mode & 4) {
-				fg = attr & 15;
-				bg = attr >> 4;
-			}
-			if ((mode & 7) == 7) { fg = attr & 15; bg = attr >> 4; }
-			if (!(mode & 2) && ((base + cell -
-			    video_row_origin * (columns + regs[27])) & 0xffff) == address(&regs[14]) &&
-			    line >= (regs[10] & 31) && line < (regs[11] & 31) &&
-			    (regs[10] & 0x60) != 0x20 &&
-			    !((regs[10] & 0x40) &&
-			      (frame & ((regs[10] & 0x20) ? 32 : 16))))
-				reverse = !reverse;
-			if (regs[24] & 0x40) reverse = !reverse;
-			if (reverse) bits ^= 0xff;
-			if (mc) {
-				bit = pixel < (regs[22] & 15) ?
-					(bits >> (6 - (pixel & ~1))) & 3 : 0;
-				if (bit == 1) bg = regs[33] & 15;
-				else if (bit == 2) bg = regs[33] >> 4;
-				else if (bit == 3) bg = fg;
-				foreground[x] = bit != 0;
-				dest[x] = colour(bg, altpal);
-			} else {
-				bit = pixel < (regs[22] & 15) && (bits & (0x80 >> pixel));
-				foreground[x] = bit != 0;
-				dest[x] = colour(bit ? fg : bg, altpal);
-			}
-		}
-	}
-	if (vram && !(control & 0x80))
-		render_sprites(y, dest, foreground, border);
-	/* Without interlace, every second rasterline stays dark, including the
-	   border and the sprites. */
-	if (!(regs[8] & 2) && rline_odd)
-		memset(dest, 0, GRAPHLIB_WIDTH);
-next_line:
-	if (display_started && ++display_phase >= yscale) {
-		display_phase = 0;
-		if (++display_line >= height) {
-			display_line = 0;
-			display_row++;
-		}
-	}
-}
-
-/* frame rate of the current video mode: 50 Hz (720x576), or 60 Hz (720x480, r8 bit 6) */
-unsigned int viccy2_frame_rate(void) {
-	return (regs[8] & 0x40) ? 60 : 50;
+	if (rline == 0)
+		pal_alt = 0;
+	else if (is_match && (regs[40] & 0x10))
+		pal_alt = 1;
 }
 
 /*
@@ -390,49 +330,315 @@ static unsigned int raster_match_line(void) {
 	return (regs[8] & 0x22) ? raster_match : raster_match | 1;
 }
 
-static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
-	unsigned int lines = total_lines();
-	unsigned int rate = viccy2_frame_rate();
-	(void)current;
-	current_line = rline;
-	if (rline == raster_match_line()) {
-		regs[36] |= 1;
-		split = 1;
-		split_line = rline;
-		update_irq();
-	}
-	render_line(rline);
-	if (++rline >= lines) {
-		rline = 0;
-		frame++;
-		split = 0;
-		if (text_callback) {
-			text_callback(text_cells);
-			memset(text_cells, 0x20, sizeof(text_cells));
-		}
-		if (have_display) {
-			unsigned int shown = visible_lines();
-			if (shown < GRAPHLIB_HEIGHT)
-				memset(pixbuf + shown * GRAPHLIB_WIDTH, 0,
-				       (GRAPHLIB_HEIGHT - shown) * GRAPHLIB_WIDTH);
-			/* The 65816 core does not provide a way to return from CPU_run. */
-			if (graphlib_poll_events())
-				exit(EXIT_SUCCESS);
-			graphlib_update();
-		}
-	}
-	/* Distribute fractional CPU cycles across scanlines without drift. */
-	if (cpld) {
-		/* 800 x 524 dots at 25 MHz = 838400 clocks of 50 MHz per frame,
-		   in ticks of the 50/48 MHz CPLD bus clock */
-		line_fraction += 800 * 524 * 2;
-		set_alarm_clock_plus(alarm, line_fraction / (lines * 48));
-		line_fraction %= lines * 48;
+/* rising edge of h_zero in VideoVBorder.vhd */
+static void advance_rows(void) {
+	int next_row = rline_cnt0 || is_double();
+
+	if (rline == 0) {
+		vh_cnt = 0;
+		v_state = 0;
 		return;
 	}
-	line_fraction += 1000000;
-	set_alarm_clock_plus(alarm, line_fraction / (lines * rate));
-	line_fraction %= lines * rate;
+	rline_cnt0 = !rline_cnt0;
+	if (!v_state) {
+		if (v_next) {
+			vh_cnt = 0;
+			rcline_cnt = regs[24] & 15;
+			rline_cnt0 = 0;
+			v_state = 1;
+		}
+		return;
+	}
+	if (is_match && (regs[41] & 0x80))
+		rcline_cnt = regs[41] & 15;
+	else if (last_line_of_char)
+		rcline_cnt = 0;
+	else if (next_row)
+		rcline_cnt = (rcline_cnt + 1) & 15;
+	if (last_line_of_char)
+		vh_cnt = (vh_cnt + 1) & 0xff;
+}
+
+/* falling edge of h_zero in VideoVBorder.vhd and VideoColorVGA.vhd */
+static void check_rows(void) {
+	unsigned int vpos = cpld ? regs[39] - 1 : regs[39];
+	unsigned int v_shift = regs[24] & 15;
+	unsigned int first = (regs[24] & 0x10) ? 1 : 0;
+	int is_first = !rline_cnt0 || is_double();
+	int is_last = rline_cnt0 || is_double();
+
+	v_next = !v_state && rline == vpos;
+	last_line_of_char = 0;
+	if (rline == 0) y_border = 1;
+	if (v_state) {
+		last_line_of_char = rcline_cnt == (regs[9] & 15) && is_last;
+		if (!cpld && rcline_cnt == (regs[23] & 15) && is_first) vis_line_of_char = 0;
+		if (rcline_cnt == 0) vis_line_of_char = 1;
+		if (rcline_cnt == v_shift && vh_cnt == first) y_border = 0;
+		if (rcline_cnt == v_shift && is_first &&
+		    vh_cnt == ((regs[6] - first) & 0xff)) y_border = 1;
+	}
+
+	if (rcline_cnt == (regs[10] & 31)) {
+		switch (regs[10] & 0x60) {
+		case 0x00: crsr_active = 1; break;
+		case 0x20: crsr_active = 0; break;
+		case 0x40: crsr_active = (frame & 16) != 0; break;
+		case 0x60: crsr_active = (frame & 32) != 0; break;
+		}
+	} else if (rcline_cnt == (regs[11] & 31)) {
+		crsr_active = 0;
+	}
+	uline_active = rcline_cnt == (regs[29] & 31);
+	cblink_active = (frame & ((regs[24] & 0x20) ? 32 : 16)) != 0;
+}
+
+/* the addresses are not taken over in the last rasterline of a row */
+static int is_new_line(int bitmap) {
+	return (rline_cnt0 || is_double()) && (last_line_of_char || bitmap);
+}
+
+static void start_line(void) {
+	int was_first = v_next;
+	int was_last = last_line_of_char;
+
+	advance_rows();
+
+	is_match_d = is_match;
+	is_match = !cpld && rline == raster_match_line();
+	mode_set = hsync_set = 0;
+	if (is_match) {
+		regs[36] |= 1;
+		update_irq();
+	}
+
+	check_rows();
+	update_modes();
+
+	if (!is_new_line(mode & 2) || is_interlace()) vid_addr = vid_addr_hold;
+	if (!is_new_line(0) || is_interlace()) attr_addr = attr_addr_hold;
+
+	line_x = 0;
+	line_ended = not_fetched = 0;
+	memset(foreground, 0, sizeof(foreground));
+	memset(border, 1, sizeof(border));
+	memset(occupied, 0, sizeof(occupied));
+
+	if (rline == 0) text_done = 0;
+	if (text_callback && vram && v_state && !text_done && (was_first || was_last) &&
+	    !(mode & 2) && vh_cnt < regs[6] && vh_cnt < VICCY2_TEXT_ROWS)
+		capture_text_row();
+	if (v_state && vh_cnt >= regs[6]) text_done = 1;
+}
+
+/* end of the display window in a line: set the addresses for the next line */
+static void end_window(void) {
+	if (line_ended) return;
+	line_ended = 1;
+	if ((mode & 5) && vram && !(control & 0x80) && is_line_fetched() && num_columns())
+		last_attr = vram[(attr_addr + num_columns() - 1 - not_fetched) & 0xffff];
+	vid_addr += num_columns() - not_fetched;
+	attr_addr += num_columns() - not_fetched;
+	if (v_next) {
+		vid_addr_hold = address(&regs[12]);
+		attr_addr_hold = address(&regs[20]);
+		return;
+	}
+	if (is_new_line(0)) attr_addr_hold = attr_addr + regs[27];
+	if (is_new_line(mode & 2)) vid_addr_hold = vid_addr + regs[27];
+	/* alternate values on raster match */
+	if (is_match && (regs[40] & 0x80)) vid_addr_hold = address(&alternate[0]);
+	if (is_match && (regs[40] & 0x40)) attr_addr_hold = address(&alternate[2]);
+}
+
+/* bit pattern of a character cell (or 8 pixels of the bitmap), and its attribute */
+static unsigned int fetch_cell(int col, uchar *attrp) {
+	unsigned int addr = (vid_addr + col - not_fetched) & 0xffff;
+	unsigned int bits;
+	int cursor = 0, reverse, underline = 0;
+	uchar attr = 0;
+
+	if (mode & 5) attr = vram[(attr_addr + col - not_fetched) & 0xffff];
+	if (mode & 2) {
+		bits = vram[addr];
+	} else {
+		bits = vis_line_of_char ? vram[(((regs[28] & 0xe0) << 8) +
+			charset * 4096 + vram[addr] * 16 + rcline_cnt) & 0xffff] : 0;
+		cursor = crsr_active && addr == address(&regs[14]);
+	}
+	reverse = cursor ^ ((regs[24] >> 6) & 1);
+	/* reverse, blink and underline attributes. Bit 5 disables reverse and blink
+	   in multicolour mode */
+	if ((mode & 5) == 1 || ((mode & 5) == 5 && !(attr & 0x20)))
+		reverse ^= ((attr >> 6) & 1) ^ (((attr >> 4) & 1) & cblink_active);
+	if ((mode & 5) == 1 && (attr & 0x20)) underline = uline_active;
+
+	*attrp = attr;
+	return underline ? 0xff : reverse ? bits ^ 0xff : bits;
+}
+
+/* colour of a pixel, depending on the mode. Sets *fgp if it is no background */
+static uchar pixel_colour(unsigned int bits, uchar attr, int pixel, uchar *fgp) {
+	int width = regs[22] & 15;
+	int bit;
+
+	if ((mode & 5) == 5) {
+		/* multicolour: the number of pixels per character applies to the
+		   single bits, except for the first bit pair */
+		if (width < 8 && !(width && pixel < 2)) bits &= 0xff00 >> width;
+		bit = (bits >> (6 - (pixel & 6))) & 3;
+		*fgp = bit != 0;
+		switch (bit) {
+		case 0: return attr >> 4;
+		case 1: return regs[33] & 15;
+		case 2: return regs[33] >> 4;
+		default: return attr & 15;
+		}
+	}
+	bit = pixel < width && (bits & (0x80 >> pixel));
+	*fgp = bit;
+	if (mode & 4) return bit ? attr & 15 : attr >> 4;
+	if (mode & 1) return bit ? attr & 15 : regs[26] & 15;
+	return bit ? regs[26] >> 4 : regs[26] & 15;
+}
+
+/* render the current line up to pixel "to" (exclusive), with the current registers */
+static void render(int to) {
+	int xscale = is_80col() ? 1 : 2;
+	int left = cpld ? 40 : (regs[38] & 0x7f) * 8 + WINDOW_X;
+	int width = num_columns() * 8 * xscale;
+	/* the border extension (R25 b4) covers one character on each side */
+	int ext = (hsync & 0x10) ? 8 * xscale : 0;
+	/* with 40 columns, the first shift step is only one half of a pixel */
+	int shift = (hsync & 7) * xscale - ((hsync & 7) && xscale == 2);
+	int from = line_x;
+	/* Lines outside the visible area only advance the counters. */
+	int screeny = cpld ? (int)((rline + 8) % 480) : (int)rline - (int)first_visible_line();
+	int visible = screeny >= 0 && screeny < (int)visible_lines();
+	uchar *dest = visible ? pixbuf + screeny * GRAPHLIB_WIDTH : NULL;
+	int x, cell = -1;
+	unsigned int bits = 0;
+	uchar attr = 0;
+
+	if (to > GRAPHLIB_WIDTH) to = GRAPHLIB_WIDTH;
+	if (to > from) {
+		line_x = to;
+		if ((control & 0x80) || !is_line_fetched()) {
+			/* the address counters only count what is fetched */
+			for (x = from; x < to; x++) {
+				int sx = x - left;
+				if (sx >= 0 && sx < width && sx % (8 * xscale) == 0)
+					not_fetched++;
+			}
+		}
+		if (visible && !is_line_fetched()) {
+			memset(dest + from, 0, to - from);
+		} else if (visible) {
+			int display = vram && (regs[32] & 0x10) && !(control & 0x80) && !y_border;
+			memset(dest + from, colour(regs[34], pal_alt), to - from);
+			for (x = from; display && x < to; x++) {
+				int sx = x - left;
+				if (sx < ext || sx >= width - ext) continue;
+				border[x] = 0;
+				sx -= shift;
+				if (sx < 0) {
+					/* the shift register is filled up with ones */
+					dest[x] = colour((mode & 5) ? last_attr : regs[26] >> 4, pal_alt);
+					foreground[x] = 1;
+					continue;
+				}
+				sx /= xscale;
+				if (cell != sx / 8) {
+					cell = sx / 8;
+					bits = fetch_cell(cell, &attr);
+				}
+				dest[x] = colour(pixel_colour(bits, attr, sx & 7, &foreground[x]), pal_alt);
+			}
+			if (vram && !(control & 0x80))
+				render_sprites(rline, dest, from, to);
+		}
+	}
+	if (to >= left + width || to >= GRAPHLIB_WIDTH) end_window();
+}
+
+/* frame rate of the current video mode: 50 Hz (720x576), or 60 Hz (720x480, r8 bit 6) */
+unsigned int viccy2_frame_rate(void) {
+	return (regs[8] & 0x40) ? 60 : 50;
+}
+
+static void set_line_length(void) {
+	if (cpld) {
+		/* 800 x 524 dots at 25 MHz = 838400 clocks of 50 MHz per frame */
+		line_len = 838400 * (rline + 1) / 480 - 838400 * rline / 480;
+	} else {
+		/* 858 or 864 pixels at 27 MHz */
+		line_len = ((regs[8] & 0x40) ? 858 : 864) * 2;
+	}
+}
+
+static void end_frame(void) {
+	if (text_callback) {
+		text_callback(text_cells);
+		memset(text_cells, 0x20, sizeof(text_cells));
+	}
+	if (have_display) {
+		unsigned int shown = visible_lines();
+		if (shown < GRAPHLIB_HEIGHT)
+			memset(pixbuf + shown * GRAPHLIB_WIDTH, 0,
+			       (GRAPHLIB_HEIGHT - shown) * GRAPHLIB_WIDTH);
+		/* The 65816 core does not provide a way to return from CPU_run. */
+		if (graphlib_poll_events())
+			exit(EXIT_SUCCESS);
+		graphlib_update();
+	}
+}
+
+static unsigned int clocks_per_us(void) {
+	return cpld ? 48 : 54;		/* the "1 MHz" of the CPLD is 50 MHz / 48 */
+}
+
+/* current time. The alarms only have a resolution of 1 us, i.e. 27 pixels */
+static unsigned long long video_clock(void) {
+	return clock_cb ? clock_cb() : (unsigned long long)context->clk * clocks_per_us();
+}
+
+/*
+ * Bring the display up to the current time. This is called at the start of
+ * each line, and before any register changes, so that a change is visible from this
+ * position on.
+ */
+static void run_video(void) {
+	unsigned long long now;
+
+	if (!context) return;		/* not initialized yet */
+	now = video_clock();
+
+	while (now >= line_start + line_len) {
+		render(GRAPHLIB_WIDTH);
+		line_start += line_len;
+		if (++rline >= total_lines()) {
+			rline = 0;
+			frame++;
+			end_frame();
+		}
+		set_line_length();
+		start_line();
+		/* not in start_line(), which is also used before the I/O is set up */
+		if (vsync_callback) {
+			if (rline == first_vsync_line()) vsync_callback(1);
+			if (rline == last_vsync_line() + 1) vsync_callback(0);
+		}
+	}
+	if (now > line_start)
+		render((int)((now - line_start) / 2) - PIXELS_BEFORE);
+}
+
+static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
+	unsigned long long next;
+	(void)current;
+	run_video();
+	next = (line_start + line_len + clocks_per_us() - 1) / clocks_per_us();
+	set_alarm_clock(alarm, next > context->clk ? (CLOCK)next : context->clk + 1);
 }
 
 void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
@@ -446,22 +652,34 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	memcpy(palette + 16, default_palette, 16);
 	slots_per_line = 80; regs[6] = 25; regs[9] = 7;
 	regs[10] = 0x20; regs[11] = 8;
-	regs[12] = 0x80; regs[14] = 0x80;
-	regs[22] = 8; regs[23] = 7; regs[26] = 0xf0;
+	regs[12] = cpld ? 0x80 : 0x90; regs[14] = 0x80; regs[20] = 0xd0;
+	alternate[0] = 0x90; alternate[2] = 0xd0;
+	regs[22] = 8; regs[23] = 15; regs[26] = 0xf0;
 	regs[32] = 0x90; regs[38] = 9; regs[39] = 80;
 	regs[42] = 0x97;
 	index_reg = control = charset = 0;
-	rline = current_line = frame = line_fraction = raster_match = split_line = 0;
-	split = irq_state = 0;
-	display_started = display_row = display_line = display_phase = 0;
-	rline_odd = 0;
+	rline = frame = raster_match = 0;
+	irq_state = 0;
+	v_state = v_next = vh_cnt = rcline_cnt = rline_cnt0 = 0;
+	y_border = 1;
+	last_line_of_char = vis_line_of_char = 0;
+	crsr_active = 0;
+	vid_addr = attr_addr = vid_addr_hold = attr_addr_hold = 0;
+	is_match = is_match_d = 0;
+	last_attr = 0;
+	text_done = 0;
 	memset(text_cells, 0x20, sizeof(text_cells));
 	if (cpld) cpld_apply();
+	context = actx;
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;
 	alarm_init(&v2_alarm, "viccy2", actx, &viccy2_rline_cb, 0, NULL);
-	set_alarm_clock_diff(&v2_alarm, 1);
+	/* the first rasterline starts now */
+	line_start = video_clock();
+	set_line_length();
+	start_line();
+	set_alarm_clock(&v2_alarm, (line_start + line_len + clocks_per_us() - 1) / clocks_per_us());
 }
 
 static uchar *register_ptr(unsigned int n) {
@@ -552,27 +770,47 @@ static void write_register(unsigned int n, uchar value) {
 		value = (value & 8) ? 8 : value & 7;
 	}
 	*p = value;
+	if (n == 32) mode_set = 1;
+	if (n == 25) hsync_set = 1;
+	update_modes();
 	if (n == 35) update_irq();
 }
 
+/*
+ * position in the line for the status registers. The next line is counted from
+ * the start of the horizontal sync on, i.e. before h_zero
+ */
+static int line_position(void) {
+	return (int)((video_clock() - line_start) / 2);
+}
+
+static unsigned int counted_line(void) {
+	int hsync_start = (regs[8] & 0x40) ? 778 : 774;
+	unsigned int n = line_position() >= hsync_start ? rline + 1 : rline;
+	return n >= total_lines() ? 0 : n;
+}
+
+static int in_hsync(void) {
+	int x = line_position();
+	return (regs[8] & 0x40) ? x >= 778 && x < 840 : x >= 774 && x < 838;
+}
+
 static int in_vsync(void) {
-	if (cpld) return current_line < 4;
-	return (regs[8] & 0x40) ? current_line >= 8 && current_line < 14
-				: current_line >= 599 && current_line < 604;
+	return rline >= first_vsync_line() && rline <= last_vsync_line();
 }
 
 static scnt read_register(unsigned int n) {
 	uchar *p = register_ptr(n);
 	if (is_sprite_position(n)) return read_sprite_position(n);
 	if (n == 1) return r1_is_doubled() ? slots_per_line >> 1 : slots_per_line;
-	if (n == 30) return current_line & 0xff;
-	if (n == 31) return (current_line >> 8) & 3;
+	if (n == 30) return counted_line() & 0xff;
+	if (n == 31) return (counted_line() >> 8) & 3;
 	if (n == 36) return regs[36] | ((regs[35] & regs[36] & 15) ? 0x80 : 0);
-	if (n == 37) {
-		CLOCK now = v2_alarm.context->clk;
-		return (v2_alarm.clk > now && v2_alarm.clk - now <= 4 ? 0x40 : 0) |
-		       (in_vsync() ? 0x20 : 0);
-	}
+	/* b6 is 1 outside of the horizontal sync */
+	if (n == 37) return (in_hsync() ? 0 : 0x40) | (in_vsync() ? 0x20 : 0);
+	/* the modes read back as they are in use */
+	if (n == 32) return (regs[32] & ~7) | mode;
+	if (n == 40) return regs[40] & ~0x10;
 	if (!p) return 0xff;
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) return *p ^ 0x80;
 	return *p;
@@ -580,6 +818,8 @@ static scnt read_register(unsigned int n) {
 
 void viccy2_wr(scnt addr, scnt val) {
 	unsigned int port = addr & 0x7f;
+	/* what is displayed until now uses the old register values */
+	run_video();
 	if (cpld) {
 		/* CRTC: index at even, data at odd addresses; only R9 and R12 */
 		if (!(addr & 1)) index_reg = val & 0x1f;
@@ -596,6 +836,7 @@ void viccy2_wr(scnt addr, scnt val) {
 
 scnt viccy2_peek(scnt addr) {
 	unsigned int port = addr & 0x7f;
+	run_video();
 	if (cpld) return 0xff;		/* the CPLD CRTC registers are write only */
 	if (port == 0) return 0x80;
 	if (port == 2) return index_reg;

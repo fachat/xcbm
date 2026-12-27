@@ -95,67 +95,16 @@ void updatevideo(void) {
 	refresh();
 }
 
-void set_vdrive_cb(struct alarm_s *alarm, CLOCK current);
-void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current);
-
-alarm_t set_vdrive = {
-	"Set VDRIVE",
-	NULL,
-	set_vdrive_cb,
-	0,
-	NULL,
-	CLOCK_MAX
-};
-
-alarm_t clr_vdrive = {
-	"Clear VDRIVE",
-	NULL,
-	clr_vdrive_cb,
-	0,
-	NULL,
-	CLOCK_MAX
-};
-
 /*
- * The PET VSYNC (VDRIVE, to PIA1 CB1) comes from the video controller,
- * so its period follows the video mode: 50 Hz (720x576) or 60 Hz (720x480).
- * The alarms run on the 1 MHz peripheral clock.
+ * The PET VSYNC (VDRIVE, to PIA1 CB1) is the vertical sync of the video controller.
+ * It must come at the right rasterline: a program that uses both the screen and the
+ * raster interrupt would otherwise see them in the wrong order, or lose one of
+ * them when they come at the same time.
  */
-/*
- * frame length in cycles of the 1 MHz peripheral clock.
- * frac carries the remainder (in 50 MHz clocks) for the CPLD from one frame
- * to the next; each of the two VDRIVE alarms has its own.
- */
-static CLOCK frame_cycles(unsigned int *frac) {
-	// 720x576p50: 864 x 625 dots at 27 MHz = 20000 us
-	// 720x480p60: 858 x 525 dots at 27 MHz = 16683 us
-	// CPLD Micro-PET: 640x480 at 60 Hz with 800 x 524 dots at 25 MHz,
-	// i.e. 838400 clocks of 50 MHz. Its "1 MHz" clock is 50 MHz / 48,
-	// so a frame is 17466 2/3 of its cycles
-	if (viccy2_is_cpld()) {
-		CLOCK n;
-		*frac += 800 * 524 * 2;
-		n = *frac / 48;
-		*frac %= 48;
-		return n;
-	}
-	return (viccy2_frame_rate() == 60) ? 16683 : 20000;
+static void vsync_cb(int active) {
+	io_set_vdrive(active);
 }
 
-static unsigned int set_frac, clr_frac;
-
-void set_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
-	io_set_vdrive(1);
-	set_alarm_clock_plus(&set_vdrive, frame_cycles(&set_frac));
-}
-
-void clr_vdrive_cb(struct alarm_s *alarm, CLOCK current) {
-	io_set_vdrive(0);
-	set_alarm_clock_plus(&clr_vdrive, frame_cycles(&clr_frac));
-}
-
-
-	
 static void display_text(const uchar *cells) {
 	int r, c;
 	for (r = 0; r < VICCY2_TEXT_ROWS; r++) {
@@ -177,13 +126,7 @@ int video_init(BUS *bus, int cyclesperframe){
 	//screenadr=0x8000;
 //	crtc_wr(33,0);
 
-	// 128 cycles VDRIVE pulse
-	set_vdrive.data = cyclesperframe;
-	alarm_register(&bus->actx, &set_vdrive);
-	set_alarm_clock(&set_vdrive, 0);
-	clr_vdrive.data = cyclesperframe;
-	alarm_register(&bus->actx, &clr_vdrive);
-	set_alarm_clock(&clr_vdrive, 128);
+	viccy2_set_vsync_callback(vsync_cb);
 
 	vset_width(40);
 

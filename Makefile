@@ -36,5 +36,5 @@ lib65816:
 upetroms:
 	make -C ../roms
 	make
-	./bin/xupet -S roms/parts.sdcard -8 0=.
+	./bin/xupet -S roms/parts.sdcard -8 0:.
 	

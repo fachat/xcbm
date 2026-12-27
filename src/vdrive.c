@@ -878,15 +878,17 @@ uchar get_1541(VC1541 *vcp, uchar *status, uchar ackflg) {
 
 /* ----------------------------------------------------------------- */
 
+/* <drive>:<path>. With the ':', the shell can complete the path */
 int vdrive_set_path(int unit, const char *par) {
-	if (par[0] == '0' && par[1] == '=') {
+	if (par[0] == '0' && par[1] == ':') {
 		vdrive_setdrive(unit, 0, par+2);
 		return 0;
 	}
-	if (par[0] == '1' && par[1] == '=') {
+	if (par[0] == '1' && par[1] == ':') {
 		vdrive_setdrive(unit, 1, par+2);
 		return 0;
 	}
+	printf("Path for unit %d must be given as 0:<path> or 1:<path>, not '%s'\n", unit, par);
 	return -1;
 }
 
@@ -899,8 +901,8 @@ int vdrive_set_path_9(const char *par) {
 }
 
 static config_t vdrive_pars[] = {
-	{ "drive8", '8', "{0|1}=path_for_unit_8", vdrive_set_path_8, "Set path for unit 8, drive 0 or 1" }, 
-	{ "drive9", '9', "{0|1}=path_for_unit_9", vdrive_set_path_9, "Set path for unit 9, drive 0 or 1" }, 
+	{ "drive8", '8', "{0|1}:path_for_unit_8", vdrive_set_path_8, "Set path for unit 8, drive 0 or 1" }, 
+	{ "drive9", '9', "{0|1}:path_for_unit_9", vdrive_set_path_9, "Set path for unit 9, drive 0 or 1" }, 
 	{ NULL }
 };
 

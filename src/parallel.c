@@ -476,6 +476,13 @@ logout(2, "receivebyte(0) -> par_status=%x", par_status);
         log_error(LOG_DEFAULT, "Some device is talker but not present as virtual device");
     }
 #endif
+    if ((par_status & PAR_STATUS_TIMEOUT) && !(par_status & PAR_STATUS_EOI)) {
+        /* Nothing to send, e.g. as the file was not found: do not answer, so the
+           computer runs into its timeout. */
+        ResetBus();
+        Go(WaitATN);
+        return;
+    }
     parallel_emu_set_bus((uint8_t)(b ^ 0xff));
 
     if (par_status & PAR_STATUS_EOI) {

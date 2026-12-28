@@ -90,7 +90,11 @@ typedef int      SDL2_bool;
 typedef struct SDL2_Window   SDL2_Window;
 typedef struct SDL2_Renderer SDL2_Renderer;
 typedef struct SDL2_Texture  SDL2_Texture;
-typedef struct SDL2_Rect     SDL2_Rect;
+
+/* SDL_Rect */
+typedef struct {
+    int x, y, w, h;
+} SDL2_Rect;
 
 /* SDL_Init flags */
 #define SDL2_INIT_VIDEO         0x00000020u
@@ -275,6 +279,8 @@ static struct {
     void           (*StartTextInput)(void);
     void           (*StopTextInput)(void);
     int            (*SetRelativeMouseMode)(SDL2_bool enabled);
+    void           (*GetWindowSize)(SDL2_Window *window, int *w, int *h);
+    void           (*SetWindowSize)(SDL2_Window *window, int w, int h);
 } g_sdl;
 
 /*
@@ -339,6 +345,8 @@ static int load_sdl2(void)
     LOAD_SDL2(StartTextInput);
     LOAD_SDL2(StopTextInput);
     LOAD_SDL2(SetRelativeMouseMode);
+    LOAD_SDL2(GetWindowSize);
+    LOAD_SDL2(SetWindowSize);
 
 #undef LOAD_SDL2
 
@@ -368,6 +376,11 @@ static int g_grabbed = 0;
 static graphlib_key_callback_t g_grab_key = NULL;
 static graphlib_text_callback_t g_grab_text = NULL;
 static const graphlib_pixel_t *g_overlay = NULL;
+
+/* Status bar below the framebuffer */
+static SDL2_Texture *g_bar_texture = NULL;
+static const graphlib_pixel_t *g_bar = NULL;
+static int g_bar_height = 0;
 
 /* -------------------------------------------------------------------------
  * Public API
@@ -486,7 +499,18 @@ void graphlib_update(void)
     );
 
     g_sdl.RenderClear(g_renderer);
-    g_sdl.RenderCopy(g_renderer, g_texture, NULL, NULL);
+    if (g_bar) {
+        SDL2_Rect screen = { 0, 0, GRAPHLIB_WIDTH, GRAPHLIB_HEIGHT };
+        SDL2_Rect bar = { 0, 0, GRAPHLIB_WIDTH, g_bar_height };
+        SDL2_Rect below = { 0, GRAPHLIB_HEIGHT, GRAPHLIB_WIDTH, g_bar_height };
+
+        g_sdl.UpdateTexture(g_bar_texture, &bar, g_bar,
+                            GRAPHLIB_WIDTH * (int)sizeof(graphlib_pixel_t));
+        g_sdl.RenderCopy(g_renderer, g_texture, NULL, &screen);
+        g_sdl.RenderCopy(g_renderer, g_bar_texture, &bar, &below);
+    } else {
+        g_sdl.RenderCopy(g_renderer, g_texture, NULL, NULL);
+    }
     g_sdl.RenderPresent(g_renderer);
 }
 
@@ -617,6 +641,48 @@ void graphlib_set_overlay(const graphlib_pixel_t *pixels)
     g_overlay = pixels;
 }
 
+void graphlib_set_status_bar(const graphlib_pixel_t *pixels, int height)
+{
+    int old_height = g_bar_height;
+    int w, h;
+
+    if (!g_window) {
+        return;
+    }
+    if (height > GRAPHLIB_BAR_HEIGHT) {
+        height = GRAPHLIB_BAR_HEIGHT;
+    }
+    if (!pixels || height <= 0) {
+        pixels = NULL;
+        height = 0;
+    }
+    if (pixels && !g_bar_texture) {
+        g_bar_texture = g_sdl.CreateTexture(
+            g_renderer,
+            SDL2_PIXELFORMAT_RGB332,
+            SDL2_TEXTUREACCESS_STREAMING,
+            GRAPHLIB_WIDTH, GRAPHLIB_BAR_HEIGHT
+        );
+        if (!g_bar_texture) {
+            return;
+        }
+    }
+    g_bar = pixels;
+    g_bar_height = height;
+    if (height == old_height) {
+        return;
+    }
+
+    /* the picture itself keeps its size, whatever the window is scaled to */
+    g_sdl.GetWindowSize(g_window, &w, &h);
+    g_sdl.RenderSetLogicalSize(g_renderer, GRAPHLIB_WIDTH,
+                               GRAPHLIB_HEIGHT + height);
+    g_sdl.SetWindowSize(g_window, w,
+                        (h * (GRAPHLIB_HEIGHT + height) +
+                         (GRAPHLIB_HEIGHT + old_height) / 2) /
+                        (GRAPHLIB_HEIGHT + old_height));
+}
+
 void graphlib_set_key_callback(graphlib_key_callback_t cb)
 {
     g_key_callback = cb;
@@ -642,6 +708,12 @@ int graphlib_capture_mouse(int capture)
 
 void graphlib_cleanup(void)
 {
+    if (g_bar_texture) {
+        g_sdl.DestroyTexture(g_bar_texture);
+        g_bar_texture = NULL;
+    }
+    g_bar = NULL;
+    g_bar_height = 0;
     if (g_texture) {
         g_sdl.DestroyTexture(g_texture);
         g_texture = NULL;

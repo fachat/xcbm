@@ -130,6 +130,18 @@ void graphlib_grab_input(graphlib_key_callback_t key, graphlib_text_callback_t t
  */
 void graphlib_set_overlay(const graphlib_pixel_t *pixels);
 
+/** Maximum height of the status bar */
+#define GRAPHLIB_BAR_HEIGHT 20
+
+/**
+ * Display a status bar below the framebuffer. The window gets higher for it.
+ *
+ * @param pixels  GRAPHLIB_WIDTH x height pixels, or NULL to remove the bar.
+ *                Changes are shown with the next graphlib_update().
+ * @param height  up to GRAPHLIB_BAR_HEIGHT
+ */
+void graphlib_set_status_bar(const graphlib_pixel_t *pixels, int height);
+
 /**
  * Mouse callback type.
  *

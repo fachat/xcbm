@@ -56,6 +56,16 @@ void menu_set_display(const menu_display_t *disp) {
 	}
 }
 
+int menu_has_display(void) {
+	return display != NULL;
+}
+
+void menu_set_status(const menu_status_t *status) {
+	if (display) {
+		display->status(status);
+	}
+}
+
 void menu_set_esc_char(char c) {
 	esc_char = tolower((unsigned char)c);
 	if (display) {

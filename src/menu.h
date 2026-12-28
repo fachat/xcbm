@@ -38,6 +38,19 @@ void menu_text(menu_screen_t *scr, int row, int col, int attr, const char *text)
 /* set the attributes of a complete row */
 void menu_row_attr(menu_screen_t *scr, int row, int attr);
 
+/* status line below the picture in the display window */
+#define	MENU_MAX_LEDS	8
+#define	MENU_LED_OFF	0
+#define	MENU_LED_ON	1
+typedef struct {
+	char		text[MENU_COLS + 1];
+	int		num_leds;
+	struct {
+		int	unit;		// number to show
+		int	state;
+	}		led[MENU_MAX_LEDS];
+} menu_status_t;
+
 /* functions of a display window, see sdl/sdlmenu.c */
 typedef struct {
 	void	(*open)(void);		// take over the window and its input
@@ -45,10 +58,17 @@ typedef struct {
 	int	(*getkey)(void);	// key (as from curses), or ERR if there is none
 	void	(*close)(void);		// give it back to the emulated machine
 	void	(*view)(int on);	// show the emulated machine instead, but keep the input
+	void	(*status)(const menu_status_t *status);	// NULL for no status line
 	void	(*set_esc)(char c);	// call menu_request() on Ctrl-<c> in the window
 } menu_display_t;
 
 void menu_set_display(const menu_display_t *display);
+
+/* true if there is a display window */
+int menu_has_display(void);
+
+/* update the status line in the display window, or remove it with NULL */
+void menu_set_status(const menu_status_t *status);
 
 /* character that opens the menu together with Ctrl */
 void menu_set_esc_char(char c);

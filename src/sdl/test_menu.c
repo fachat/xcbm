@@ -136,6 +136,33 @@ int main(void) {
 	assert(graphlib_poll_events() == 0);
 	assert(keys == 4 && texts == 1);
 
+	/* status line: makes the window higher, and leaves the framebuffer alone */
+	{
+		static menu_status_t status;
+		SDL_Window *win = SDL_GetWindowFromID(1);
+		int w, h;
+
+		assert(win);
+		SDL_GetWindowSize(win, &w, &h);
+		assert(w == GRAPHLIB_WIDTH && h == GRAPHLIB_HEIGHT);
+		memset(status.text, 'A', MENU_COLS);
+		for (status.num_leds = 0; status.num_leds < MENU_MAX_LEDS; status.num_leds++) {
+			status.led[status.num_leds].unit = 8 + status.num_leds;
+			status.led[status.num_leds].state = MENU_LED_ON;
+		}
+		display->status(&status);
+		graphlib_update();
+		SDL_GetWindowSize(win, &w, &h);
+		assert(w == GRAPHLIB_WIDTH && h == GRAPHLIB_HEIGHT + GRAPHLIB_BAR_HEIGHT);
+		/* in a scaled window, the picture keeps its scale */
+		SDL_SetWindowSize(win, 2 * w, 2 * h);
+		display->status(NULL);
+		graphlib_update();
+		SDL_GetWindowSize(win, &w, &h);
+		assert(w == 2 * GRAPHLIB_WIDTH && h == 2 * GRAPHLIB_HEIGHT);
+		assert(!memcmp(before, fb, sizeof(before)));
+	}
+
 	graphlib_cleanup();
 	puts("menu tests passed");
 	return 0;

@@ -136,6 +136,9 @@ typedef struct {
 		vcFile		bufp[16];
 		vcBuf		*cmdbufp;
 		//vcBuf		*errbufp;	
+
+		int		error;		/* LED: the last command had an error */
+		int		used;		/* LED: a file has been opened */
 } VC1541;
 
 void out_1541(uchar byte, int isatn, VC1541* vc);
@@ -145,6 +148,9 @@ void close_1541(void);
 
 void err_1541(int ernum);
 VC1541	*vc;
+
+#define	MAX_UNITS	16
+static VC1541 *units[MAX_UNITS];
 
 #define	VCE_OK		0
 #define	VCE_NOBUF	1
@@ -172,7 +178,9 @@ int init_1541(VC1541 *v, int dev) {
 
 	v->dev.out =(void(*)(uchar, int, device*))out_1541;
 	v->dev.get =(uchar(*)(device*,uchar*,uchar))get_1541;
+	v->dev.type=T_VC1541;
 	v->drive[0]=v->drive[1]=NULL;
+	v->used=0;
 
 	for(i=0;i<16;i++) {
 		v->bufp[i].buf=NULL;
@@ -211,6 +219,7 @@ int vdrive_setdrive(int dev, int drive, const char *pathname) {
 		if(!v)
 			return(-3);
 		init_1541(v,dev);
+		units[dev]=v;
 		device_set(dev, (device*)v);
 	} else {
 		v=(VC1541*)d;
@@ -245,12 +254,21 @@ void err_1541(int ernum) {
 		vc->talk=vc->listen=0;
 		logout(3,"err=%s",vb->buf);
 	}
+	/* the version is not an error, even though it is called so */
+	vc->error = ernum != VCE_OK && ernum != VCE_DOSVER;
 	vb->len=strlen(vb->buf);
 	vb->pos=0;
 
 	vc->bufp[15].bval = 0;
 
 	logout(3,"err=%s",vb->buf);
+}
+
+/* No file is open on the channel. If the open has failed, keep that error */
+static void notopen_1541(void) {
+	if (!vc->error) {
+		err_1541(VCE_NOTOPEN);
+	}
 }
 
 int parse_1541(char *cmd, vc1541_name *ns, int needcolon, char **cmdp) {
@@ -528,6 +546,7 @@ logout(2,"cmd=%c, cmdbuf=%s",cmd,bp+p);
 	    if(!parse_1541(bp+p,&n1,1,&bp)) {
 	      if(!open_1541dir(vf,&n1)) {
 	        vf->mode=MODE_DIR; 
+		vc->used=1;
 		vf->eof=0;
 		vf->buf->buf[0]=1;
 		vf->buf->buf[1]=4;
@@ -618,6 +637,7 @@ logout(0,"open file %s gives fd=%d",filename,vf->f.fd);
 		    vf->buf=NULL;
 		  } else {
 		    vf->mode=MODE_WRITE;
+		    vc->used=1;
 		  }
 /*
 		} else {
@@ -640,6 +660,7 @@ logout(0,"open file %s gives fd=%d",filename,vf->f.fd);
 		  } else {
 		    uchar status = 0;
 		    vf->mode=MODE_READ;
+		    vc->used=1;
 		    read_1541(vf);
 		    vf->eof=vf->buf->len?0:-1;
 		    vf->bval = 0;
@@ -696,7 +717,7 @@ logout(2,"close_1541: vf=%p",vf);
 	    close_1541dir(vf);
 	  }
 	} else {
-          err_1541(VCE_NOTOPEN);
+	  notopen_1541();
 	}
 }
 
@@ -759,7 +780,8 @@ logout(0,"detect close");
 	  if(vc->cmd) {
 	    vcBuf_write(vc->cmdbufp,byte);
 	  } else { 
-	    if(vf=&vc->bufp[vc->channel]) {
+	    vf=&vc->bufp[vc->channel];
+	    if(vf->buf) {
 	      if(vf->mode==MODE_WRITE) {
 	        if(vcBuf_write(vf->buf,byte)) {
 	     	  write_1541(vf);
@@ -768,7 +790,7 @@ logout(0,"detect close");
 	        err_1541(VCE_NOTWRITE);
 	      }
 	    } else {
-	      err_1541(VCE_NOTOPEN);
+	      notopen_1541();
 	    }
 	  }
 	}
@@ -825,7 +847,7 @@ uchar get_1541_int(vcFile *vf, uchar *status) {
  	} else {
 		// file not open
  		settimeout();
-  		err_1541(VCE_NOTOPEN);
+		notopen_1541();
  	}
 
 	return byte;
@@ -874,6 +896,30 @@ uchar get_1541(VC1541 *vcp, uchar *status, uchar ackflg) {
 	}
 
 	return(byte);
+}
+
+/* ----------------------------------------------------------------- */
+
+int vdrive_get_led(int dev) {
+	VC1541 *v = (dev < 0 || dev >= MAX_UNITS) ? NULL : units[dev];
+	int i, on;
+
+	if (!v) {
+		return VDRIVE_LED_NONE;
+	}
+	/* a small file may already be closed again */
+	on = v->used;
+	v->used = 0;
+	/* all but the command channel */
+	for (i = 0; i < 15; i++) {
+		if (v->bufp[i].buf) {
+			on = 1;
+		}
+	}
+	if (v->error) {
+		return VDRIVE_LED_ERROR;
+	}
+	return on ? VDRIVE_LED_ON : VDRIVE_LED_OFF;
 }
 
 /* ----------------------------------------------------------------- */

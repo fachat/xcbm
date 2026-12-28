@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "types.h"
@@ -21,6 +22,7 @@
 #include "mem.h"
 #include "mon.h"
 #include "menu.h"
+#include "vdrive.h"
 
 
 static char cf_esc_char = 'p';
@@ -28,6 +30,7 @@ static float cf_speed_ratio = 0.;
 static float cf_target_speed = 0.;
 static int cf_shiftmap = 0;
 static int cf_trace_enabled = 0;
+static int cf_status_line = 1;		/* in the display window */
 
 #define	MAXLINE 80
 
@@ -168,15 +171,71 @@ void config_print() {
 
 /* ------------------------------------------------------------------- */
 
+/* drives with an LED in the status line */
+#define	FIRST_UNIT	8
+#define	LAST_UNIT	15
+
+#define	BLINK_MS	300
+
+static int blink_phase(void) {
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (now.tv_sec * 1000ll + now.tv_nsec / 1000000) / BLINK_MS % 2;
+}
+
+/* get the drive LEDs. For an error, the LED blinks */
+static void get_leds(menu_status_t *status) {
+	int unit, led;
+
+	status->num_leds = 0;
+	for (unit = FIRST_UNIT; unit <= LAST_UNIT && status->num_leds < MENU_MAX_LEDS; unit++) {
+		led = vdrive_get_led(unit);
+		if (led == VDRIVE_LED_NONE) {
+			continue;
+		}
+		if (led == VDRIVE_LED_ERROR) {
+			led = blink_phase() ? VDRIVE_LED_ON : VDRIVE_LED_OFF;
+		}
+		status->led[status->num_leds].unit = unit;
+		status->led[status->num_leds].state = led == VDRIVE_LED_ON ? MENU_LED_ON : MENU_LED_OFF;
+		status->num_leds++;
+	}
+}
+
+/* status line in the display window */
+static void update_window_status(menu_status_t *status) {
+
+	if (!cf_status_line) {
+		menu_set_status(NULL);
+		return;
+	}
+	snprintf(status->text, sizeof(status->text), "Speed: %3.0f%% (limit %.0f%%)   Menu: Ctrl-%c   %s",
+		cf_speed_ratio, cf_target_speed, toupper((unsigned char)cf_esc_char),
+		cf_trace_enabled ? "TRACE" : "");
+	menu_set_status(status);
+}
+
 static void config_update() {
+
+	menu_status_t status;
+	int i, n;
+
+	get_leds(&status);
+	update_window_status(&status);
 
         snprintf(line, MAXLINE, "Speed: % 5.0lf%%, limit=% 4.0lf%%  Esc: C-%c  Shift:%c%c %s", 
 		cf_speed_ratio, cf_target_speed,
 		cf_esc_char,
 		cf_shiftmap & SLINE_SHIFT_L ? 'L' : '-',
 		cf_shiftmap & SLINE_SHIFT_R ? 'R' : '-',
-		cf_trace_enabled ? "TRACE" : " "
+		cf_trace_enabled ? "TRACE" : "     "
 	);
+	for (i = 0; i < status.num_leds; i++) {
+		n = strlen(line);
+		snprintf(line + n, MAXLINE - n, "  %d:%c", status.led[i].unit,
+			status.led[i].state == MENU_LED_ON ? '*' : '-');
+	}
         line[MAXLINE-1]=0;
         video_set_status_line(line);
 }
@@ -511,6 +570,25 @@ static int load_esc_char(const char *value) {
 	return 0;
 }
 
+static int set_status_line(const char *value) {
+	int on = !strcmp(value, "on");
+
+	if (!on && strcmp(value, "off")) {
+		return -1;
+	}
+	cf_status_line = on;
+	return 0;
+}
+
+static void save_status_line(FILE *fp, const char *name) {
+	fprintf(fp, "%s=%s\n", name, cf_status_line ? "on" : "off");
+}
+
+static void reset_status_line(void) {
+	cf_status_line = 1;
+}
+
+static const config_saved_t saved_status_line = { "status-line", save_status_line, set_status_line, reset_status_line };
 static const config_saved_t saved_trace = { "trace-mode", save_trace, load_trace, reset_trace };
 static const config_saved_t saved_esc_char = { "escape-char", save_esc_char, load_esc_char, reset_esc_char };
 
@@ -533,6 +611,15 @@ static int cmd_trace(int arg) {
 
 static const char *value_trace(int arg) {
 	return cf_trace_enabled ? "on" : "off";
+}
+
+static int cmd_status_line(int arg) {
+	cf_status_line = !cf_status_line;
+	return CFG_STAY;
+}
+
+static const char *value_status_line(int arg) {
+	return cf_status_line ? "on" : "off";
 }
 
 static int cmd_reset(int arg) {
@@ -611,6 +698,12 @@ static cfgmode_t cmds[] = {
 	{ NULL }
 };
 
+/* only if there is a display window */
+static cfgmode_t window_cmds[] = {
+	{ "b",		cmd_status_line, "Status line at the bottom of the window", value_status_line },
+	{ NULL }
+};
+
 /* additional commands of a specific emulator */
 #define	MAX_TABLES	8
 static cfgmode_t *tables[MAX_TABLES] = { cmds };
@@ -624,7 +717,7 @@ void config_register_cmds(cfgmode_t *cmds) {
 
 /*************************************************************************/
 
-#define	MENU_MAX_ITEMS	14
+#define	MENU_MAX_ITEMS	16
 #define	MENU_FIRST_ROW	2
 #define	MENU_VALUE_COL	60
 
@@ -667,15 +760,24 @@ static void collect_items(void) {
 static void draw_menu(int selected) {
 	menu_screen_t scr;
 	char buf[MENU_COLS + 1];
+	menu_status_t status;
 	int i;
 	int row = MENU_FIRST_ROW;
 	int esc = toupper((unsigned char)cf_esc_char);
+
+	/* shows what has just been changed */
+	get_leds(&status);
+	update_window_status(&status);
 
 	menu_clear(&scr, MENU_ROWS, MENU_COLS);
 
 	snprintf(buf, sizeof(buf), "Emulator menu%s%s", submenu ? " - " : "", submenu ? submenu->desc : "");
 	menu_text(&scr, 0, 1, MENU_NORMAL, buf);
 	menu_text(&scr, 0, MENU_COLS - 18, MENU_NORMAL, "emulation paused");
+	if (!submenu) {
+		snprintf(buf, sizeof(buf), "Speed: %.0f%% (limit %.0f%%)", cf_speed_ratio, cf_target_speed);
+		menu_text(&scr, 0, 26, MENU_NORMAL, buf);
+	}
 	menu_row_attr(&scr, 0, MENU_REVERSE);
 
 	menu_text(&scr, row++, 1, MENU_BOLD, "Settings");
@@ -698,13 +800,10 @@ static void draw_menu(int selected) {
 	}
 
 	/* up to two rows */
-	menu_text(&scr, MENU_ROWS - 5, 1, MENU_BOLD, message);
+	menu_text(&scr, MENU_ROWS - 4, 1, MENU_BOLD, message);
 	if (strlen(message) > MENU_COLS - 2) {
-		menu_text(&scr, MENU_ROWS - 4, 1, MENU_BOLD, message + MENU_COLS - 1);
+		menu_text(&scr, MENU_ROWS - 3, 1, MENU_BOLD, message + MENU_COLS - 1);
 	}
-
-	snprintf(buf, sizeof(buf), "Speed: %.0f%% (limit %.0f%%)", cf_speed_ratio, cf_target_speed);
-	menu_text(&scr, MENU_ROWS - 3, 1, MENU_NORMAL, buf);
 
 	snprintf(buf, sizeof(buf), "Key of an entry, or cursor keys and Return.  %sCtrl-%c: continue",
 		submenu ? "Esc: back  " : "", esc);
@@ -716,12 +815,18 @@ static void draw_menu(int selected) {
 
 static void run_menu(void) {
 
+	static int window_registered = 0;
+
 	int leave = 0;
 	int selected;
 	int i, c;
 
 	logout(1, "escape: Entering menu");
 
+	if (menu_has_display() && !window_registered) {
+		config_register_cmds(window_cmds);
+		window_registered = 1;
+	}
 	submenu = NULL;
 	message[0] = 0;
 	collect_items();
@@ -834,6 +939,14 @@ static int config_set_trace_mode_param(const char *par) {
 	return 0;
 }
 
+static int set_status_line_param(const char *par) {
+	if (set_status_line(par)) {
+		printf("The status line must be 'on' or 'off'\n");
+		return -1;
+	}
+	return 0;
+}
+
 static int show_usage(const char *par) {
 	usage();
 	return 0;
@@ -844,6 +957,7 @@ static config_t config_pars[] = {
 	{ "escape-char", 'e', "char", config_set_esc_char_param, "set Ctrl-char to open the emulator menu, in terminal and window (defaults to 'p')" },
 	{ "config", 0, "file", set_config_path, "file for the options saved from the emulator menu (default ~/.config/xcbm/<emulator>.conf)" },
 	{ "no-config", 0, NULL, set_config_ignore, "do not load the saved options" },
+	{ "status-line", 0, "on|off", set_status_line_param, "status line at the bottom of the display window (defaults to on)" },
 	{ "help", '?', NULL, show_usage, "Show this help" },
 	{ NULL }
 };
@@ -855,6 +969,7 @@ void config_init() {
 	config_register(config_pars);
 	config_register_saved(&saved_trace);
 	config_register_saved(&saved_esc_char);
+	config_register_saved(&saved_status_line);
 	mon_config_init();
 
 	cpu_set_trace(0);

@@ -6,6 +6,7 @@
  */
 
 #include <curses.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -115,17 +116,34 @@ static void sdl_open(void) {
 	graphlib_set_overlay(pixels);
 }
 
+/* draw a character, centered in the given height */
+static void draw_char(graphlib_pixel_t *p, int ch, graphlib_pixel_t fg, graphlib_pixel_t bg, int height) {
+	int x, y;
+	int glyph_y = (height - MENUFONT_HEIGHT) / 2;
+
+	if (ch < MENUFONT_FIRST || ch > MENUFONT_LAST) {
+		ch = '?';
+	}
+	for (y = 0; y < height; y++, p += GRAPHLIB_WIDTH) {
+		int g = y - glyph_y;
+		int bits = (g >= 0 && g < MENUFONT_HEIGHT)
+			? menufont[ch - MENUFONT_FIRST][g] : 0;
+		for (x = 0; x < MENUFONT_WIDTH; x++) {
+			p[x] = bits & (0x80 >> x) ? fg : bg;
+		}
+	}
+}
+
 static void sdl_show(const menu_screen_t *scr) {
-	int r, c, x, y;
+	int r, c;
 	int height = GRAPHLIB_HEIGHT / scr->rows;
 	int left = (GRAPHLIB_WIDTH - scr->cols * MENUFONT_WIDTH) / 2;
-	int top, glyph_y;
+	int top;
 
 	if (height > MAX_ROW_HEIGHT) {
 		height = MAX_ROW_HEIGHT;
 	}
 	top = (GRAPHLIB_HEIGHT - scr->rows * height) / 2;
-	glyph_y = (height - MENUFONT_HEIGHT) / 2;
 
 	for (r = 0; r < scr->rows; r++) {
 		for (c = 0; c < scr->cols; c++) {
@@ -141,17 +159,7 @@ static void sdl_show(const menu_screen_t *scr) {
 				bg = fg;
 				fg = COL_BACK;
 			}
-			if (ch < MENUFONT_FIRST || ch > MENUFONT_LAST) {
-				ch = '?';
-			}
-			for (y = 0; y < height; y++, p += GRAPHLIB_WIDTH) {
-				int g = y - glyph_y;
-				int bits = (g >= 0 && g < MENUFONT_HEIGHT)
-					? menufont[ch - MENUFONT_FIRST][g] : 0;
-				for (x = 0; x < MENUFONT_WIDTH; x++) {
-					p[x] = bits & (0x80 >> x) ? fg : bg;
-				}
-			}
+			draw_char(p, ch, fg, bg, height);
 		}
 	}
 	graphlib_update();
@@ -180,6 +188,57 @@ static void sdl_view(int on) {
 	graphlib_update();
 }
 
+/* status line below the picture: text on the left, drive LEDs on the right */
+
+#define	BAR_HEIGHT	GRAPHLIB_BAR_HEIGHT
+#define	BAR_MARGIN	8
+#define	LED_WIDTH	16
+#define	LED_HEIGHT	8
+#define	LED_SPACE	12		/* between the drives */
+
+#define	COL_BAR		GRAPHLIB_RGB(0x20, 0x20, 0x40)
+#define	COL_LED_ON	GRAPHLIB_RGB(0xff, 0x20, 0x00)
+#define	COL_LED_OFF	GRAPHLIB_RGB(0x40, 0x00, 0x00)
+
+static graphlib_pixel_t bar[BAR_HEIGHT * GRAPHLIB_WIDTH];
+
+static void bar_text(int x, const char *text, graphlib_pixel_t col) {
+	for (; *text && x + MENUFONT_WIDTH <= GRAPHLIB_WIDTH; text++, x += MENUFONT_WIDTH) {
+		draw_char(bar + x, (unsigned char)*text, col, COL_BAR, BAR_HEIGHT);
+	}
+}
+
+static void sdl_status(const menu_status_t *status) {
+	char buf[16];
+	int i, y, width;
+	int x = GRAPHLIB_WIDTH - BAR_MARGIN;
+
+	if (!status) {
+		graphlib_set_status_bar(NULL, 0);
+		return;
+	}
+	memset(bar, COL_BAR, sizeof(bar));
+	bar_text(BAR_MARGIN, status->text, COL_TEXT);
+
+	for (i = status->num_leds - 1; i >= 0; i--) {
+		x -= LED_WIDTH;
+		for (y = 0; y < LED_HEIGHT; y++) {
+			memset(bar + ((BAR_HEIGHT - LED_HEIGHT) / 2 + y) * GRAPHLIB_WIDTH + x,
+				status->led[i].state == MENU_LED_ON ? COL_LED_ON : COL_LED_OFF,
+				LED_WIDTH);
+		}
+		snprintf(buf, sizeof(buf), "%d", status->led[i].unit);
+		width = (strlen(buf) + 1) * MENUFONT_WIDTH;
+		x -= width;
+		bar_text(x, buf, COL_TEXT);
+		x -= LED_SPACE;
+	}
+	if (status->num_leds) {
+		bar_text(x + LED_SPACE - 6 * MENUFONT_WIDTH, "Drive", COL_TEXT);
+	}
+	graphlib_set_status_bar(bar, BAR_HEIGHT);
+}
+
 static void sdl_close(void) {
 	graphlib_set_overlay(NULL);
 	graphlib_grab_input(NULL, NULL);
@@ -192,6 +251,7 @@ static const menu_display_t sdl_display = {
 	sdl_getkey,
 	sdl_close,
 	sdl_view,
+	sdl_status,
 	sdl_set_esc
 };
 

@@ -35,8 +35,16 @@ static void put_key(int key) {
 	}
 }
 
+/* while the emulated machine is shown, any key goes back to the menu */
+static int viewing;
+/* that key is still pressed: ignore its text and repeats */
+static int ignore_key;
+
 /* printable characters come as text, as only this knows the keyboard layout */
 static void text_event(const char *text) {
+	if (viewing || ignore_key) {
+		return;
+	}
 	for (; *text; text++) {
 		if (*text >= 32 && *text < 127) {
 			put_key(*text);
@@ -46,6 +54,18 @@ static void text_event(const char *text) {
 
 static void key_event(int keycode, int scancode, int pressed) {
 	if (!pressed) {
+		return;
+	}
+	if (viewing) {
+		/* not for Shift, Ctrl, Alt and GUI alone */
+		if (pressed == 1 && !(scancode >= 224 && scancode <= 231)) {
+			put_key(' ');
+		}
+		return;
+	}
+	if (pressed == 1) {
+		ignore_key = 0;
+	} else if (ignore_key) {
 		return;
 	}
 	switch (keycode) {
@@ -88,6 +108,7 @@ static void sdl_set_esc(char c) {
 
 static void sdl_open(void) {
 	queue_len = 0;
+	viewing = ignore_key = 0;
 	menu_active = 1;
 	memset(pixels, COL_BACK, sizeof(pixels));
 	graphlib_grab_input(key_event, text_event);
@@ -151,6 +172,14 @@ static int sdl_getkey(void) {
 	return key;
 }
 
+static void sdl_view(int on) {
+	viewing = on;
+	ignore_key = !on;
+	queue_len = 0;
+	graphlib_set_overlay(on ? NULL : pixels);
+	graphlib_update();
+}
+
 static void sdl_close(void) {
 	graphlib_set_overlay(NULL);
 	graphlib_grab_input(NULL, NULL);
@@ -162,6 +191,7 @@ static const menu_display_t sdl_display = {
 	sdl_show,
 	sdl_getkey,
 	sdl_close,
+	sdl_view,
 	sdl_set_esc
 };
 

@@ -146,6 +146,42 @@ int menu_getkey(void) {
 	}
 }
 
+void menu_view(void) {
+	int c;
+
+	if (win) {
+		touchwin(stdscr);
+		refresh();
+	}
+	if (display) {
+		display->view(1);
+	}
+	for (;;) {
+		c = win ? wgetch(stdscr) : ERR;
+		if (c == KEY_RESIZE) {
+			clearok(stdscr, TRUE);
+			refresh();
+			continue;
+		}
+		if (c == ERR && display) {
+			c = display->getkey();
+		}
+		if (c != ERR) {
+			break;
+		}
+		napms(POLL_MS);
+	}
+	/* the rest of an unknown function key must not select a menu entry */
+	flushinp();
+	if (win) {
+		wresize(win, LINES, COLS);
+		touchwin(win);
+	}
+	if (display) {
+		display->view(0);
+	}
+}
+
 void menu_close(void) {
 	set_escdelay(saved_escdelay);
 	if (win) {

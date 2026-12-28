@@ -1,4 +1,5 @@
 
+#include <stdio.h>
 #include <string.h>
 
 #include "log.h"
@@ -17,6 +18,7 @@
 #include "via.h"
 #include "parallel.h"
 #include "sound.h"
+#include "config.h"
 
 
 // PIA1
@@ -271,6 +273,70 @@ void piavia_set_fixture(int flag) {
 
 //------------------------------------------------------
 
+// ----------
+// sound output: command line, menu and saved option
+
+static int sound_on = 1;
+
+static int sound_switch(int on) {
+	sound_on = on;
+	return sound_set_enabled(on);
+}
+
+static int sound_load(const char *value) {
+	int on = !strcmp(value, "on");
+
+	if (!on && strcmp(value, "off")) return -1;
+	sound_switch(on);
+	return 0;
+}
+
+static void sound_save(FILE *fp, const char *name) {
+	fprintf(fp, "%s=%s\n", name, sound_on ? "on" : "off");
+}
+
+static void sound_reset(void) {
+	sound_switch(1);
+}
+
+static int sound_param(const char *par) {
+	if (sound_load(par)) {
+		printf("Sound must be 'on' or 'off'\n");
+		return -1;
+	}
+	return 0;
+}
+
+static int sound_toggle(int arg) {
+	if (sound_switch(!sound_on)) {
+		config_message("There is no audio device, see the log file for the reason.");
+	}
+	return CFG_STAY;
+}
+
+static const char *sound_value(int arg) {
+	if (!sound_on) return "off";
+	return sound_is_open() ? "on" : "on (no device)";
+}
+
+static const config_saved_t sound_saved = { "sound", sound_save, sound_load, sound_reset };
+
+static config_t sound_pars[] = {
+	{ "sound", 's', "on|off", sound_param, "switch the sound output on or off (defaults to on)" },
+	{ NULL }
+};
+
+static cfgmode_t sound_cmds[] = {
+	{ "a", sound_toggle, "Audio (sound output)", sound_value },
+	{ NULL }
+};
+
+void piavia_config_init(void) {
+	config_register(sound_pars);
+	config_register_saved(&sound_saved);
+	config_register_cmds(sound_cmds);
+}
+
 int piavia_init(BUS *bus) {
 
 	parallel_init();
@@ -314,8 +380,9 @@ int piavia_init(BUS *bus) {
 	via.set_port_b_out = via_set_portb;
 	via.set_cb1_out = via_set_cb1;
 	via.set_cb2_out = via_set_cb2;
-	if (sound_init(&bus->actx, 1000000) == 0)
-		via_cb2_sound = sound_set_level;
+	// also when there is no sound, as it can be switched on in the menu
+	sound_init(&bus->actx, 1000000);
+	via_cb2_sound = sound_set_level;
 
 	// interrupts
 	via.set_interrupt = cpu_set_irq;

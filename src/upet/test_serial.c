@@ -49,6 +49,7 @@ void ctrl_set_cpld(int flag) { cpld_mode = flag; }
 unsigned long long cpu_get_ns(void) { return 0; }
 static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }
+void piavia_config_init(void) {}
 static int usb_fitted = 1;
 void max3421e_set_fitted(int flag) { usb_fitted = flag; }
 static int i2c_fitted = 1, i2c_switch = 1, i2c_monitor = 1, i2c_writes;

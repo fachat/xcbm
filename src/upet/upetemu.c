@@ -22,6 +22,7 @@
 #include	"ctrl.h"
 
 void piavia_set_fixture(int flag);
+void piavia_config_init(void);
 #include	"mon.h"
 #include	"stop.h"
 #include	"labels.h"
@@ -304,6 +305,7 @@ int main(int argc, char *argv[])
 	config_register(sdcard_pars);
 	config_register_saved(&hw_saved);
 	config_register_cmds(hw_menu);
+	piavia_config_init();
 
 	// init virtual device table
 	devices_init();

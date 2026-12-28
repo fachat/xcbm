@@ -101,6 +101,34 @@ int main(void) {
 	assert(display->getkey() == ERR);
 	assert(requests == 1 && keys == 3 && texts == 0);
 
+	/* show the machine: Shift alone does not count as a key, any other does */
+	display->view(1);
+	push_key(1, SDLK_LSHIFT, KMOD_LSHIFT, 0);
+	assert(display->getkey() == ERR);
+	push_key(1, SDLK_r, 0, 0);
+	push_text("r");
+	assert(display->getkey() != ERR);
+	assert(display->getkey() == ERR);
+	/* and it does not select a menu entry, even if it is held for longer */
+	display->view(0);
+	push_text("r");
+	push_key(1, SDLK_r, 0, 1);
+	push_text("r");
+	push_key(1, SDLK_DOWN, 0, 1);
+	assert(display->getkey() == ERR);
+	push_key(0, SDLK_r, 0, 0);
+	push_key(1, SDLK_r, 0, 0);
+	push_text("r");
+	assert(display->getkey() == 'r');
+	/* F5, and the hotkey */
+	display->view(1);
+	push_key(1, SDLK_F5, 0, 0);
+	assert(display->getkey() != ERR);
+	push_key(1, SDLK_p, KMOD_LCTRL, 0);
+	assert(display->getkey() != ERR);
+	display->view(0);
+	assert(requests == 1 && keys == 3 && texts == 0);
+
 	/* and to the machine again when it is closed */
 	display->close();
 	push_key(1, SDLK_t, 0, 0);

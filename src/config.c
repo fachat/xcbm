@@ -549,6 +549,11 @@ static int cmd_continue(int arg) {
 	return CFG_LEAVE;
 }
 
+static int cmd_view(int arg) {
+	menu_view();
+	return CFG_STAY;
+}
+
 static int cmd_exit(int arg) {
 	exit(0);
 	return CFG_LEAVE;
@@ -595,6 +600,7 @@ int config_cmd_restart(int arg) {
 static cfgmode_t cmds[] = {
 	{ "t",		cmd_trace, 	"Trace mode (output in log file)", value_trace },
 	{ "c",		cmd_continue,	"Continue the emulation" },
+	{ "v",		cmd_view,	"View the screen of the emulated machine (any key: back)" },
 	{ "m",		cmd_mon, 	"Enter the machine language monitor" },
 	{ "r",		config_cmd_restart,	"Restart the emulator with the current settings" },
 	{ "z",		cmd_reset, 	"Reset only the emulated CPU (memory is kept)" },
@@ -606,7 +612,7 @@ static cfgmode_t cmds[] = {
 };
 
 /* additional commands of a specific emulator */
-#define	MAX_TABLES	4
+#define	MAX_TABLES	8
 static cfgmode_t *tables[MAX_TABLES] = { cmds };
 static int num_tables = 1;
 
@@ -692,9 +698,9 @@ static void draw_menu(int selected) {
 	}
 
 	/* up to two rows */
-	menu_text(&scr, MENU_ROWS - 6, 1, MENU_BOLD, message);
+	menu_text(&scr, MENU_ROWS - 5, 1, MENU_BOLD, message);
 	if (strlen(message) > MENU_COLS - 2) {
-		menu_text(&scr, MENU_ROWS - 5, 1, MENU_BOLD, message + MENU_COLS - 1);
+		menu_text(&scr, MENU_ROWS - 4, 1, MENU_BOLD, message + MENU_COLS - 1);
 	}
 
 	snprintf(buf, sizeof(buf), "Speed: %.0f%% (limit %.0f%%)", cf_speed_ratio, cf_target_speed);

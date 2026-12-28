@@ -44,6 +44,7 @@ typedef struct {
 	void	(*show)(const menu_screen_t *scr);
 	int	(*getkey)(void);	// key (as from curses), or ERR if there is none
 	void	(*close)(void);		// give it back to the emulated machine
+	void	(*view)(int on);	// show the emulated machine instead, but keep the input
 	void	(*set_esc)(char c);	// call menu_request() on Ctrl-<c> in the window
 } menu_display_t;
 
@@ -62,6 +63,7 @@ int menu_requested(void);
 void menu_open(void);
 void menu_show(const menu_screen_t *scr);
 int menu_getkey(void);			// waits for a key from terminal or window
+void menu_view(void);			// show the emulated machine until a key is pressed
 void menu_close(void);
 
 /* ------------------------------------------------------------------- */

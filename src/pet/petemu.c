@@ -27,6 +27,9 @@
 #include	"speed.h"
 #include	"keys.h"
 #include	"petvideo.h"
+#include	"pia.h"
+#include	"via.h"
+#include	"piavia.h"
 #include	"sdlmenu.h"
 #include	"vdrive.h"
 
@@ -59,6 +62,7 @@ int main(int argc, char *argv[])
 
 	config_init();
 	pet_video_config_init();
+	piavia_config_init();
 
 	// init virtual device table
 	devices_init();

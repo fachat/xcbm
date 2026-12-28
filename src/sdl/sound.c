@@ -51,6 +51,8 @@ static struct {
 static uint32_t device;
 static alarm_t audio_alarm;
 static unsigned int clock_rate;
+static alarm_context_t *sound_clock;	/* set by sound_init() */
+static int enabled = 1;
 static CLOCK last_clock;
 static uint64_t phase;
 static int64_t integral;
@@ -72,6 +74,8 @@ static void flush_samples(void)
 static void render_until(CLOCK now)
 {
 	CLOCK remaining = now - last_clock;
+	/* When it is switched on, there may still be an event from just before */
+	if (remaining > (CLOCK)-1 / 2) return;
 	last_clock = now;
 	while (remaining) {
 		uint64_t span = (clock_rate - phase + SAMPLE_RATE - 1) / SAMPLE_RATE;
@@ -100,8 +104,7 @@ static void render_until(CLOCK now)
 
 void sound_set_level(uchar new_level, CLOCK clock)
 {
-	if (!device) return;
-	render_until(clock);
+	if (device) render_until(clock);
 	level = !!new_level;
 }
 
@@ -126,13 +129,10 @@ void sound_cleanup(void)
 	}
 }
 
-int sound_init(alarm_context_t *clock, unsigned int cycles_per_second)
+static int open_device(void)
 {
+	static int registered;
 	audio_spec wanted;
-	if (cycles_per_second < 200) {
-		logout(0, "SDL audio: invalid VIA clock rate");
-		return -1;
-	}
 	library = dlopen("libSDL2-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
 	if (!library) library = dlopen("libSDL2.so", RTLD_LAZY | RTLD_LOCAL);
 #ifdef __APPLE__
@@ -189,20 +189,47 @@ int sound_init(alarm_context_t *clock, unsigned int cycles_per_second)
 			return -1;
 		}
 	}
-	clock_rate = cycles_per_second;
-	last_clock = clock->clk;
+	last_clock = sound_clock->clk;
 	phase = 0;
 	integral = 0;
-	level = 1;
-	dc = (int64_t)AMPLITUDE * FILTER_SCALE;
+	dc = (int64_t)(level ? AMPLITUDE : -AMPLITUDE) * FILTER_SCALE;
 	sample_count = 0;
-	alarm_init(&audio_alarm, "SDL audio", clock, audio_tick, 0, NULL);
-	set_alarm_clock(&audio_alarm, clock->clk + clock_rate / 200);
-	if (atexit(sound_cleanup) != 0) {
+	alarm_init(&audio_alarm, "SDL audio", sound_clock, audio_tick, 0, NULL);
+	set_alarm_clock(&audio_alarm, sound_clock->clk + clock_rate / 200);
+	if (!registered && atexit(sound_cleanup) != 0) {
 		logout(0, "SDL audio: could not register cleanup");
 		sound_cleanup();
 		return -1;
 	}
+	registered = 1;
 	sdl.PauseAudioDevice(device, 0);
 	return 0;
+}
+
+int sound_init(alarm_context_t *clock, unsigned int cycles_per_second)
+{
+	if (cycles_per_second < 200) {
+		logout(0, "SDL audio: invalid VIA clock rate");
+		return -1;
+	}
+	sound_clock = clock;
+	clock_rate = cycles_per_second;
+	level = 1;
+	return enabled ? open_device() : 0;
+}
+
+int sound_set_enabled(int on)
+{
+	enabled = on;
+	if (!sound_clock) return 0;
+	if (!on) {
+		sound_cleanup();
+		return 0;
+	}
+	return device ? 0 : open_device();
+}
+
+int sound_is_open(void)
+{
+	return device != 0;
 }

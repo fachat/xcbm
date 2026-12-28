@@ -57,6 +57,21 @@ int main(void)
 	advance_clock(&bus.actx, 1000000);
 	assert(received() == 44100 + 2205);
 	assert(crossings() >= 1996 && crossings() <= 2000);
+
+	/* switch it off: no output any more */
+	{
+		unsigned int before = received();
+		assert(sound_is_open());
+		assert(sound_set_enabled(0) == 0 && !sound_is_open());
+		advance_clock(&bus.actx, 1000000);
+		assert(received() == before);
+		/* and on again. An event from just before must not fill up the queue */
+		assert(sound_set_enabled(1) == 0 && sound_is_open());
+		sound_set_level(1, bus.actx.clk - 50);
+		assert(received() == before + 2205);
+		advance_clock(&bus.actx, 1000000);
+		assert(received() == before + 44100 + 2205);
+	}
 	sound_cleanup();
 	dlclose(lib);
 	puts("VIA to SDL audio integration passed");

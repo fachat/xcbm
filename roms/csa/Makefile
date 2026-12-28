@@ -7,10 +7,12 @@ KERNEL=kernal-4.901465-22.bin
 EDIT=edit-4-80-n_unk.bin
 CHAR=characters-2.901447-10.bin
 
+.DELETE_ON_ERROR:
+
 all: csa.rom char.rom
 
 %.bin:
-	curl -o $@ $(ARCHIVE)/firmware/computers/pet/$@
+	curl -f -o $@ $(ARCHIVE)/firmware/computers/pet/$@
 
 empty4k:
 	dd if=/dev/zero of=empty4k bs=4096 count=1
@@ -30,8 +32,12 @@ initmmu: initmmu.a65
 reset: reset.a65
 	xa -o $@ $<
 
+# keeps the downloaded ROMs, use distclean to remove them as well
 clean:
-	rm -f $(ROMS) *.bin empty2k empty4k initmmu pet.rom csa.rom reset
+	rm -f $(ROMS) empty2k empty4k initmmu pet.rom csa.rom char.rom reset
+
+distclean: clean
+	rm -f *.bin
 
 
 

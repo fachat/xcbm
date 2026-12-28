@@ -20,7 +20,7 @@ clean:
 	rm -f c64.log
 
 distclean: clean
-	make -C roms clean
+	make -C roms distclean
 
 lib65816/build/lib65816.a: lib65816
 	(cd lib65816; cmake -S . -B build)

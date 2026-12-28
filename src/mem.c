@@ -3,6 +3,7 @@
 #include	<stdlib.h>
 #include 	<string.h>
 #include 	<errno.h>
+#include 	<unistd.h>
 
 #include	"log.h"
 #include	"types.h"
@@ -190,21 +191,55 @@ const char *getbinprefix(void) {
 	return binprefix;
 }
 
+/* directory of the program. Without a slash in argv0, the shell found it in PATH */
+static void find_bindir(char *dir, size_t len, const char *argv0) {
+	const char *slash = strrchr(argv0, '/');
+	const char *path = getenv("PATH");
+
+	if (slash) {
+		while (slash > argv0 && slash[-1] == '/') slash--;	/* "bin//xupet" */
+		snprintf(dir, len, "%.*s", (int)(slash - argv0), argv0);
+		return;
+	}
+	while (path && *path) {
+		int n = (int)strcspn(path, ":");
+		char name[MAXLINE];
+
+		/* an empty entry is the current directory */
+		snprintf(dir, len, "%.*s", n ? n : 1, n ? path : ".");
+		if (snprintf(name, sizeof(name), "%s/%s", dir, argv0) < (int)sizeof(name)
+		    && access(name, X_OK) == 0)
+			return;
+		path += n;
+		if (*path == ':') path++;
+	}
+	snprintf(dir, len, ".");
+}
+
+/*
+ * The ROMs are in roms/<emu> next to the directory of the program, e.g.
+ * /opt/emu/bin/xupet -> /opt/emu/roms/upet
+ */
 void setbinprefix(char *emu, char *argv0) {
+	char dir[MAXLINE];
+	const char *parent = "";
+	char *last;
 
-	strncpy(binprefix, argv0, MAXLINE-1);
-	binprefix[MAXLINE-1]=0;
+	find_bindir(dir, sizeof(dir), argv0);
 
-	char *c = rindex(binprefix, '/');
-	if (c) {
-		*c = 0;
+	last = strrchr(dir, '/');
+	last = last ? last + 1 : dir;
+	if (!strcmp(last, ".") || !strcmp(last, "..")) {
+		/* "./xupet" or "../xupet": the name of the directory is not known */
+		parent = "/..";
+	} else if (last > dir) {
+		last[-1] = 0;		/* "x/bin" -> "x", "/bin" -> "" (root directory) */
+	} else if (*dir) {
+		strcpy(dir, ".");	/* "bin" is in the current directory */
 	}
-	c = rindex(binprefix, '/');
-	if (c) {
-		*c = 0;
-	}
-	strncat(c, "/roms/", MAXLINE-1-strlen(binprefix));
-	strncat(c, emu, MAXLINE-1-strlen(binprefix));
+	if (snprintf(binprefix, sizeof(binprefix), "%s%s/roms/%s", dir, parent, emu)
+	    >= (int)sizeof(binprefix))
+		logout(4, "Path of the ROMs is too long: %s", binprefix);
 }
 
 int loadrom(const char *prefix, const char *fname, uchar *mem, size_t len) {

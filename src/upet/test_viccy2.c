@@ -122,11 +122,11 @@ static void test_text_modes(void) {
 	memory[0xc000] = 0x86;
 	memory[0xf010] = 0x40;
 	tick(&ctx);
-	/* attribute bit 7 is not used: the character set is selected globally */
-	assert(AT(0) == 0x16 && AT(1) == 0x12);
+	/* attribute bit 7 selects the other character set */
+	assert(AT(0) == 0x12 && AT(1) == 0x16);
 	viccy2_set_charset(1);
 	tick(&ctx);
-	assert(AT(0) == 0x12 && AT(1) == 0x16);
+	assert(AT(0) == 0x16 && AT(1) == 0x12);
 	viccy2_set_charset(0);
 	put(32, 0x14);
 	memory[0xc000] = 0x76;
@@ -140,6 +140,19 @@ static void test_text_modes(void) {
 	assert(AT(2) == 0x13 && AT(3) == 0x13);
 	assert(AT(4) == 0x14 && AT(5) == 0x14);
 	assert(AT(6) == 0x16 && AT(7) == 0x16);
+	/* without attribute bit 5, the character has single pixels */
+	memory[0xc000] = 0x06;
+	tick(&ctx);
+	assert(AT(2) == 0x12 && AT(3) == 0x16 && AT(4) == 0x16);
+	assert(AT(5) == 0x12 && AT(6) == 0x16 && AT(7) == 0x16);
+	memory[0xc000] = 0x46;		/* reverse */
+	tick(&ctx);
+	assert(AT(2) == 0x16 && AT(3) == 0x12 && AT(5) == 0x16);
+	/* the background is r26, not attribute bits 4-7 */
+	memory[0xc000] = 0x76;
+	tick(&ctx);
+	assert(AT(0) == 0x12 && AT(2) == 0x13 && AT(4) == 0x14 && AT(6) == 0x16);
+	memory[0xc000] = 0x26;
 	put(8, 3);		/* 40 columns now, and half a column in r1 */
 	put(1, 1);
 	tick(&ctx);

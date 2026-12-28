@@ -451,6 +451,14 @@ static void end_window(void) {
 	if (is_match && (regs[40] & 0x40)) attr_addr_hold = address(&alternate[2]);
 }
 
+/*
+ * multicolour (2-bit) pixels: in text mode enabled per character with attribute
+ * bit 5, in bitmap mode always (there, attribute bits 4-7 are the background colour)
+ */
+static int is_multicolour(uchar attr) {
+	return (mode & 5) == 5 && ((mode & 2) || (attr & 0x20));
+}
+
 /* bit pattern of a character cell (or 8 pixels of the bitmap), and its attribute */
 static unsigned int fetch_cell(int col, uchar *attrp) {
 	unsigned int addr = (vid_addr + col - not_fetched) & 0xffff;
@@ -463,13 +471,12 @@ static unsigned int fetch_cell(int col, uchar *attrp) {
 		bits = vram[addr];
 	} else {
 		bits = vis_line_of_char ? vram[(((regs[28] & 0xe0) << 8) +
-			charset * 4096 + vram[addr] * 16 + rcline_cnt) & 0xffff] : 0;
+			(charset ^ ((mode & 1) & (attr >> 7))) * 4096 + vram[addr] * 16 + rcline_cnt) & 0xffff] : 0;
 		cursor = crsr_active && addr == address(&regs[14]);
 	}
 	reverse = cursor ^ ((regs[24] >> 6) & 1);
-	/* reverse, blink and underline attributes. Bit 5 disables reverse and blink
-	   in multicolour mode */
-	if ((mode & 5) == 1 || ((mode & 5) == 5 && !(attr & 0x20)))
+	/* reverse, blink and underline attributes. Multicolour characters have none */
+	if ((mode & 1) && !is_multicolour(attr))
 		reverse ^= ((attr >> 6) & 1) ^ (((attr >> 4) & 1) & cblink_active);
 	if ((mode & 5) == 1 && (attr & 0x20)) underline = uline_active;
 
@@ -482,14 +489,14 @@ static uchar pixel_colour(unsigned int bits, uchar attr, int pixel, uchar *fgp) 
 	int width = regs[22] & 15;
 	int bit;
 
-	if ((mode & 5) == 5) {
-		/* multicolour: the number of pixels per character applies to the
+	if (is_multicolour(attr)) {
+		/* the number of pixels per character applies to the
 		   single bits, except for the first bit pair */
 		if (width < 8 && !(width && pixel < 2)) bits &= 0xff00 >> width;
 		bit = (bits >> (6 - (pixel & 6))) & 3;
 		*fgp = bit != 0;
 		switch (bit) {
-		case 0: return attr >> 4;
+		case 0: return (mode & 2) ? attr >> 4 : regs[26] & 15;
 		case 1: return regs[33] & 15;
 		case 2: return regs[33] >> 4;
 		default: return attr & 15;
@@ -497,7 +504,7 @@ static uchar pixel_colour(unsigned int bits, uchar attr, int pixel, uchar *fgp) 
 	}
 	bit = pixel < width && (bits & (0x80 >> pixel));
 	*fgp = bit;
-	if (mode & 4) return bit ? attr & 15 : attr >> 4;
+	if ((mode & 5) == 4) return bit ? attr & 15 : attr >> 4;
 	if (mode & 1) return bit ? attr & 15 : regs[26] & 15;
 	return bit ? regs[26] >> 4 : regs[26] & 15;
 }

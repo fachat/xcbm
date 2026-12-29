@@ -298,7 +298,8 @@ void mem_set_cpld(int flag) {
  * - the I/O area $e8xx (/IOSEL, e.g. PIAs and VIAs), except for the
  *   registers inside the FPGA: control registers $e800-$e80b, DAC
  *   $e830-$e83f, and the video controller $e880-$e88f. The I2C master at
- *   $e80c-$e80f has the timing of a bus access, also inside the FPGA
+ *   $e80c-$e80f has the timing of a bus access, also inside the FPGA.
+ *   $e890-$e8df depend on the video controller, see is_bus() in upetemu.c
  */
 int mem_is_bus(unsigned int addr) {
 	unsigned int bnk = (addr >> 16) & 0xff;

@@ -80,6 +80,8 @@ void graphlib_update(void) {
 	frame_irq_mask = 0;
 }
 int graphlib_poll_events(void) { return 0; }
+void graphlib_set_height(int height) { (void)height; }
+int graphlib_get_height(void) { return GRAPHLIB_HEIGHT; }
 
 void io_wr(scnt addr, scnt value) {
 	if ((addr & 0xf0) == 0) {

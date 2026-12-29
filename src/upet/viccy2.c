@@ -583,6 +583,13 @@ static void set_line_length(void) {
 	}
 }
 
+/* The window shows the visible lines of the current mode: 576 with 50 Hz, 480 with 60 Hz */
+static void adjust_height(void) {
+	int height = cpld ? GRAPHLIB_HEIGHT_60HZ : (int)visible_lines();
+
+	if (height != graphlib_get_height()) graphlib_set_height(height);
+}
+
 static void end_frame(void) {
 	if (text_callback) {
 		text_callback(text_cells);
@@ -593,6 +600,7 @@ static void end_frame(void) {
 		if (shown < GRAPHLIB_HEIGHT)
 			memset(pixbuf + shown * GRAPHLIB_WIDTH, 0,
 			       (GRAPHLIB_HEIGHT - shown) * GRAPHLIB_WIDTH);
+		adjust_height();
 		/* The 65816 core does not provide a way to return from CPU_run. */
 		if (graphlib_poll_events())
 			exit(EXIT_SUCCESS);
@@ -821,6 +829,11 @@ static scnt read_register(unsigned int n) {
 	if (!p) return 0xff;
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) return *p ^ 0x80;
 	return *p;
+}
+
+int viccy2_is_selected(unsigned int addr) {
+	addr &= 0xff;
+	return addr >= 0x80 && addr < ((!cpld && (regs[32] & 0x40)) ? 0xe0 : 0x90);
 }
 
 void viccy2_wr(scnt addr, scnt val) {

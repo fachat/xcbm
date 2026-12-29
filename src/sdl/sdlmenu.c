@@ -136,14 +136,14 @@ static void draw_char(graphlib_pixel_t *p, int ch, graphlib_pixel_t fg, graphlib
 
 static void sdl_show(const menu_screen_t *scr) {
 	int r, c;
-	int height = GRAPHLIB_HEIGHT / scr->rows;
+	int height = graphlib_get_height() / scr->rows;
 	int left = (GRAPHLIB_WIDTH - scr->cols * MENUFONT_WIDTH) / 2;
 	int top;
 
 	if (height > MAX_ROW_HEIGHT) {
 		height = MAX_ROW_HEIGHT;
 	}
-	top = (GRAPHLIB_HEIGHT - scr->rows * height) / 2;
+	top = (graphlib_get_height() - scr->rows * height) / 2;
 
 	for (r = 0; r < scr->rows; r++) {
 		for (c = 0; c < scr->cols; c++) {

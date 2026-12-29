@@ -24,6 +24,9 @@ extern "C" {
 #define GRAPHLIB_WIDTH  720
 #define GRAPHLIB_HEIGHT 576
 
+/** Number of rows used by a 720x480 (60 Hz) picture, see graphlib_set_height() */
+#define GRAPHLIB_HEIGHT_60HZ 480
+
 /**
  * Pixel format: RGB332 (8 bits per pixel)
  *   bits 7-5 : Red   (3 bits)
@@ -129,6 +132,18 @@ void graphlib_grab_input(graphlib_key_callback_t key, graphlib_text_callback_t t
  * framebuffer, until called with NULL. Needs graphlib_update() to be shown.
  */
 void graphlib_set_overlay(const graphlib_pixel_t *pixels);
+
+/**
+ * Only display the first rows of the framebuffer (or overlay). The window size
+ * changes accordingly, so the scale stays the same. Can be called before
+ * graphlib_init(), to set the size of the new window.
+ *
+ * @param height  1 to GRAPHLIB_HEIGHT (default)
+ */
+void graphlib_set_height(int height);
+
+/** Number of rows that are displayed */
+int graphlib_get_height(void);
 
 /** Maximum height of the status bar */
 #define GRAPHLIB_BAR_HEIGHT 20

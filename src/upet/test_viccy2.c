@@ -28,6 +28,9 @@ void cpu_set_irq(scnt mask, uchar value) { (void)mask; irq = value; }
 graphlib_pixel_t *graphlib_get_framebuffer(void) { return pixels; }
 void graphlib_update(void) { updates++; }
 int graphlib_poll_events(void) { return 0; }
+static int shown = GRAPHLIB_HEIGHT;
+void graphlib_set_height(int height) { shown = height; }
+int graphlib_get_height(void) { return shown; }
 #endif
 
 static void put(int reg, int value) {
@@ -107,6 +110,19 @@ static void test_registers(void) {
 	assert(irq && (get(36) & 0x81) == 0x81);
 	put(36, 1);
 	assert(!irq && !(get(36) & 1));
+}
+
+/* $e890-$e8df are only registers (and no bus accesses) when they are memory mapped */
+static void test_selected(void) {
+	alarm_context_t ctx;
+	setup(&ctx);
+	assert(!viccy2_is_selected(0xe87f) && viccy2_is_selected(0xe880));
+	assert(viccy2_is_selected(0xe88f) && !viccy2_is_selected(0xe890));
+	put(32, 0x50);
+	assert(viccy2_is_selected(0xe88f) && viccy2_is_selected(0xe890));
+	assert(viccy2_is_selected(0xe8df) && !viccy2_is_selected(0xe8e0));
+	put(32, 0x10);
+	assert(!viccy2_is_selected(0xe890));
 }
 
 static void test_text_modes(void) {
@@ -546,9 +562,11 @@ static void test_geoex(void) {
 	check_box(0x18, 15, 38, 40, 81);
 
 	/* 60 Hz */
+	assert(shown == GRAPHLIB_HEIGHT);
 	put(8, 0x42);
 	assert(get(1) == 40);
 	frames(&ctx, 2);
+	assert(shown == GRAPHLIB_HEIGHT_60HZ);
 	check_box(0x12, 39, 678, 36, 435);
 	check_box(0x19, 655, 702, 14, 55);
 
@@ -557,6 +575,8 @@ static void test_geoex(void) {
 	put(6, 40);
 	frames(&ctx, 2);
 	check_box(0x12, 39, 678, 62, GRAPHLIB_HEIGHT - 1);
+
+	assert(shown == GRAPHLIB_HEIGHT);
 }
 
 /* r24 bit 4 hides the first and last character row, also with vertical scroll */
@@ -664,6 +684,7 @@ int main(void) {
 	assert(pixels != NULL);
 #endif
 	test_registers();
+	test_selected();
 	test_text_modes();
 	test_bitmap_and_sprite();
 	test_raster_split();

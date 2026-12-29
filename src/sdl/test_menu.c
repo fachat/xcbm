@@ -161,6 +161,18 @@ int main(void) {
 		SDL_GetWindowSize(win, &w, &h);
 		assert(w == 2 * GRAPHLIB_WIDTH && h == 2 * GRAPHLIB_HEIGHT);
 		assert(!memcmp(before, fb, sizeof(before)));
+		/* less rows, with and without the status line */
+		graphlib_set_height(GRAPHLIB_HEIGHT_60HZ);
+		graphlib_update();
+		SDL_GetWindowSize(win, &w, &h);
+		assert(w == 2 * GRAPHLIB_WIDTH && h == 2 * GRAPHLIB_HEIGHT_60HZ);
+		display->status(&status);
+		SDL_GetWindowSize(win, &w, &h);
+		assert(h == 2 * (GRAPHLIB_HEIGHT_60HZ + GRAPHLIB_BAR_HEIGHT));
+		graphlib_set_height(GRAPHLIB_HEIGHT);
+		SDL_GetWindowSize(win, &w, &h);
+		assert(h == 2 * (GRAPHLIB_HEIGHT + GRAPHLIB_BAR_HEIGHT));
+		display->status(NULL);
 	}
 
 	graphlib_cleanup();

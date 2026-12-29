@@ -288,6 +288,15 @@ static config_t sdcard_pars[] = {
 	{ NULL }
 };
 
+/*
+ * CS/A bus access in sync with the 1 MHz clock? The memory mapped registers of the video
+ * controller are none (see vid_sel in Top.vhd)
+ */
+static int is_bus(unsigned int addr) {
+	return mem_is_bus(addr) &&
+		!((addr & 0xffff00) == 0xe800 && viccy2_is_selected(addr));
+}
+
 int main(int argc, char *argv[])
 {
 	int er=0;
@@ -348,7 +357,7 @@ int main(int argc, char *argv[])
 
 	CPU *cpu = cpu_init("main", 1000000, 16, 0, UPETPAGESMASK);
 	// 13.5 MHz memory clock with stretched cycles, bogus cycles and 1 MHz bus sync
-	cpu_set_cycle_model(mem_is_bus);
+	cpu_set_cycle_model(is_bus);
 	// the RTC runs on the emulated time, like the real chip relative to the
 	// CPU, or on the host clock with -H REALCLK
 	upet_rtc_set_clock();

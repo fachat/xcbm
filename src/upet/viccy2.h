@@ -29,6 +29,13 @@ void viccy2_set_vsync_callback(void (*cb)(int active));
  */
 void viccy2_set_clock(unsigned long long (*cb)(void));
 
+/*
+ * Is this address ($e8xx) a register of the video controller? $e880-$e88f always, and
+ * up to $e8df with the memory mapped registers (R32 b6). See vid_sel in Top.vhd: these
+ * accesses run at CPU speed, all others in the I/O area are CS/A bus accesses.
+ */
+int viccy2_is_selected(unsigned int addr);
+
 /* CRTC emulation */
 void viccy2_wr(scnt, scnt);
 scnt viccy2_rd(scnt);

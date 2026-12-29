@@ -88,7 +88,7 @@ static unsigned int line_len;
  * counter (R30/31), which starts at 0 above the visible area:
  *   display window: x = R38 * 8 - 33,  y = R39 + 1
  *   sprites:        x = xpos - 39 (fine mode: -40),
- *                   y = ypos + 2, where bit 0 of ypos is replaced by R39 bit 0
+ *                   y = ypos + 2, where bit 0 of ypos is replaced by the inverted R39 bit 0
  */
 #define WINDOW_X	(-33)
 #define SPRITE_X	(-39)
@@ -229,7 +229,7 @@ static void render_sprites(unsigned int y, uchar *dest, int from, int to) {
 		if (!(flags & 1)) continue;
 		x0 = fine ? (int)sprite_x[sprite] + SPRITE_X_FINE
 			  : (int)(sprite_x[sprite] & ~1u) + SPRITE_X;
-		y0 = ((sprite_y[sprite] & ~1u) | (regs[39] & 1)) + 2;
+		y0 = ((sprite_y[sprite] & ~1u) | (~regs[39] & 1)) + 2;
 		if (flags & 2) xs *= 2;
 		if (flags & 4) ys *= 2;
 		row = ((int)y - y0) / ys;

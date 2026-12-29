@@ -227,7 +227,7 @@ static void test_bitmap_and_sprite(void) {
 	put(64, 9);
 	put(63, 4);
 	put(67, 0x41);
-	put(64, 47); put(65, 22); put(66, 0);	/* fine mode: x = 47 - 40 */
+	put(64, 47); put(65, 24); put(66, 0);	/* fine mode: x = 47 - 40, rasterline 24 + 2 */
 	memory[0x97f8] = 1;
 	memory[0x8040] = 0x80;
 	tick(&ctx);
@@ -507,13 +507,20 @@ static void test_geoex(void) {
 	put(8, 2);
 	frames(&ctx, 2);
 	check_box(0x12, 39, 678, 62, 461);	/* display window */
-	check_box(0x18, 15, 62, 41, 82);	/* sprites centred on its corners */
-	check_box(0x19, 655, 702, 41, 82);
-	check_box(0x1a, 15, 62, 441, 482);
-	check_box(0x1b, 655, 702, 441, 482);
-	check_box(0x1c, 333, 380, 0, 28);
-	check_box(0x1d, 0, 38, 245, 286);
-	check_box(0x1e, 333, 380, 497, 538);
+	check_box(0x18, 15, 62, 40, 81);	/* sprites around its corners */
+	check_box(0x19, 655, 702, 40, 81);
+	check_box(0x1a, 15, 62, 440, 481);
+	check_box(0x1b, 655, 702, 440, 481);
+	check_box(0x1c, 333, 380, 0, 27);
+	check_box(0x1d, 0, 38, 244, 285);
+	check_box(0x1e, 333, 380, 496, 537);
+
+	/* bit 0 of R39 also moves the sprites, so their pixels stay lined up with the display */
+	put(39, 80);
+	frames(&ctx, 2);
+	check_box(0x12, 39, 678, 63, 462);
+	check_box(0x18, 15, 62, 41, 82);
+	put(39, 79);
 
 	/* no interlace: every second line is dark, also in border and sprites */
 	put(8, 0);
@@ -521,7 +528,7 @@ static void test_geoex(void) {
 	for (y = 0; y < GRAPHLIB_HEIGHT; y++)
 		for (x = 0; x < GRAPHLIB_WIDTH; x++)
 			assert((PIXEL(x, y) == 0) == (y & 1));
-	check_box(0x18, 15, 62, 42, 82);
+	check_box(0x18, 15, 62, 40, 80);
 
 	/* 80 columns: same window with 80 characters, sprites do not move */
 	assert(get(1) == 40);
@@ -529,21 +536,21 @@ static void test_geoex(void) {
 	assert(get(1) == 80 && get(64) == 54 && get(68) == 182 && get(70) == 2);
 	frames(&ctx, 2);
 	check_box(0x12, 39, 678, 62, 461);
-	check_box(0x18, 15, 62, 41, 82);
-	check_box(0x19, 655, 702, 41, 82);
+	check_box(0x18, 15, 62, 40, 81);
+	check_box(0x19, 655, 702, 40, 81);
 	put(64, 55);			/* bit 0 only counts in fine mode */
 	frames(&ctx, 2);
-	check_box(0x18, 15, 62, 41, 82);
+	check_box(0x18, 15, 62, 40, 81);
 	put(67, 0x61);
 	frames(&ctx, 2);
-	check_box(0x18, 15, 38, 41, 82);
+	check_box(0x18, 15, 38, 40, 81);
 
 	/* 60 Hz */
 	put(8, 0x42);
 	assert(get(1) == 40);
 	frames(&ctx, 2);
 	check_box(0x12, 39, 678, 36, 435);
-	check_box(0x19, 655, 702, 15, 56);
+	check_box(0x19, 655, 702, 14, 55);
 
 	/* a window beyond the bottom does not wrap to the top */
 	put(8, 2);

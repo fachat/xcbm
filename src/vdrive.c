@@ -496,9 +496,60 @@ int read_1541(vcFile *vf) {
 	return(er<=0);
 }
 
+/* scratch files: [<drive>]:<name>[,[<drive>:]<name>...]. The names may have wildcards */
+static void scratch_1541(char *names) {
+	static vc1541_name n1;
+	vcFile f;
+	struct dirent *de;
+	struct stat statbuf;
+	char filename[MAXLINE+257];
+	char *next, *end;
+	int drive=0, n=0;
+	vcBuf *vb;
+
+	for(;names && *names;names=next) {
+	  if((next=strchr(names,','))) {
+	    *(next++)='\0';
+	  }
+	  if(parse_1541(names,&n1,0,&end)) {
+	    return;
+	  }
+	  /* stay in the directory of the drive */
+	  if(!n1.name[0] || *end || strchr(n1.name,'/')) {
+	    err_1541(VCE_SYNTAX);
+	    return;
+	  }
+	  if(n1.drive<0) {
+	    n1.drive=drive;
+	  }
+	  drive=n1.drive;
+	  if(open_1541dir(&f,&n1)) {
+	    return;
+	  }
+	  for(get_next1541(&f,&de);de;get_next1541(&f,&de)) {
+	    snprintf(filename,sizeof(filename),"%s/%s",f.path,de->d_name);
+	    /* only files, and not what a symbolic link points to */
+	    if(!lstat(filename,&statbuf) && S_ISREG(statbuf.st_mode)) {
+	      if(unlink(filename)) {
+	        logout(3,"scratch %s failed, errno=%d",filename,errno);
+	      } else {
+	        n++;
+	      }
+	    }
+	  }
+	  close_1541dir(&f);
+	  vcBuf_fre(f.buf);
+	}
+	/* not an error, so the LED stays off */
+	vb=vc->bufp[15].buf;
+	sprintf(vb->buf,"01, FILES SCRATCHED, %02d, 00\015",n>99?99:n);
+	vb->len=strlen(vb->buf);
+	vb->pos=0;
+}
+
 void cmd_1541(void) {
 	struct dirent *de;
-	static char *cmds="i"; /*"vidmbup&crsn";*/
+	static char *cmds="is"; /*"vidmbup&crn";*/
 	static vc1541_name n1;
 	char cmd='\0';
 	char *bp=vc->cmdbufp->buf;
@@ -680,6 +731,9 @@ logout(0,"open file %s gives fd=%d",filename,vf->f.fd);
 	      }
 	    }
 	  }
+	  break;
+	case 's':
+	  scratch_1541(bp);
 	  break;
 	default:
 	  err_1541(VCE_NOTIMPL);

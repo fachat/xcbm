@@ -63,6 +63,7 @@ int main(int argc, char *argv[])
 	config_init();
 	pet_video_config_init();
 	piavia_config_init();
+	sdlmenu_config_init();
 
 	// init virtual device table
 	devices_init();

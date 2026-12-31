@@ -14,6 +14,7 @@ The emulated machine does not see this key.
 | h | `xupet`: hardware options, see below |
 | u | `xupet` with `-U`: switch the keys between USB and PET keyboard |
 | d | `xupet` with `-U`: disconnect / connect the USB port |
+| f | full screen on / off, only with a display window (`-f` at the start) |
 | c | continue the emulation, also with Ctrl-P or Escape |
 | m | machine language monitor |
 | r | restart the emulator with the current settings |
@@ -37,6 +38,7 @@ main menu.
 - the breakpoints, enabled and disabled ones
 - the trace mode (`-t`)
 - the key that opens the menu (`-e`)
+- full screen (`-f`)
 
 At the next start, they are loaded before the command line is evaluated. So an
 option on the command line overrides the saved one, but only for this run - unless

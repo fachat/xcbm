@@ -63,6 +63,7 @@ int main(int argc, char *argv[])
 	config_init();
 	pet_video_config_init();
 	piavia_config_init();
+	sdlmenu_config_init();
 	/* The CS/A text display uses 80 columns even with PET CRTC timing. */
 	pet_video_set_columns(80);
 

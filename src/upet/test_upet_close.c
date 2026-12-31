@@ -22,6 +22,7 @@ char *logout_x(const char *file, int line, int level, char *format, ...) {
 	return NULL;
 }
 void cpu_set_irq(scnt mask, uchar value) { (void)mask; (void)value; }
+void mem_set_hsg(int flag) { (void)flag; }
 
 static void report(char value) {
 	if (write(report_fd, &value, 1) != 1) _exit(10);

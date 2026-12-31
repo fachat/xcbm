@@ -68,6 +68,19 @@ typedef void (*graphlib_key_callback_t)(int keycode, int scancode, int pressed);
 int graphlib_init(void);
 
 /**
+ * Switch to full screen, i.e. the whole screen without window borders, or back
+ * to the window. Can be called before graphlib_init(), too; default is the
+ * window. The window gets the size back that it had before.
+ *
+ * The window starts with twice the size of the framebuffer, or the largest
+ * size that fits on the host screen.
+ */
+void graphlib_set_fullscreen(int on);
+
+/** 1 if the display is full screen */
+int graphlib_is_fullscreen(void);
+
+/**
  * Return a pointer to the framebuffer.
  *
  * The framebuffer is laid out as GRAPHLIB_HEIGHT rows of GRAPHLIB_WIDTH

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
 #include "graphlib.h"
 #include "menu.h"
 #include "menufont.h"
@@ -255,8 +256,59 @@ static const menu_display_t sdl_display = {
 	sdl_set_esc
 };
 
+/* full screen */
+
+static int option_fullscreen(const char *par) {
+	(void)par;
+	graphlib_set_fullscreen(1);
+	return 0;
+}
+
+static config_t screen_pars[] = {
+	{ "fullscreen", 'f', NULL, option_fullscreen, "Start in full screen, without window borders" },
+	{ NULL }
+};
+
+static const char *screen_value(int arg) {
+	(void)arg;
+	return graphlib_is_fullscreen() ? "on" : "off";
+}
+
+static void screen_save(FILE *fp, const char *name) {
+	fprintf(fp, "%s=%s\n", name, screen_value(0));
+}
+
+static int screen_load(const char *value) {
+	if (strcmp(value, "on") && strcmp(value, "off")) return -1;
+	graphlib_set_fullscreen(!strcmp(value, "on"));
+	return 0;
+}
+
+static void screen_reset(void) {
+	graphlib_set_fullscreen(0);
+}
+
+static const config_saved_t screen_saved = { "fullscreen", screen_save, screen_load, screen_reset };
+
+static int screen_toggle(int arg) {
+	(void)arg;
+	graphlib_set_fullscreen(!graphlib_is_fullscreen());
+	return CFG_STAY;
+}
+
+static cfgmode_t screen_cmds[] = {
+	{ "f", screen_toggle, "Full screen", screen_value },
+	{ NULL }
+};
+
+void sdlmenu_config_init(void) {
+	config_register(screen_pars);
+	config_register_saved(&screen_saved);
+}
+
 void sdlmenu_init(void) {
 	if (graphlib_get_framebuffer()) {
 		menu_set_display(&sdl_display);
+		config_register_cmds(screen_cmds);
 	}
 }

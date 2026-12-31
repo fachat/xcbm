@@ -61,6 +61,8 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/upetio.o \
 		upet/upetvideo.o \
 		upet/viccy2.o \
+		upet/hsg.o \
+		ef936x.o \
 		upet/sdlkeys.o \
 		upet/ctrl.o \
 		upet/serial.o \
@@ -154,9 +156,15 @@ test-crtc-render:
 
 test-viccy2:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
-	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_viccy2.c upet/viccy2.c && "$$tmp"
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_viccy2.c upet/viccy2.c upet/hsg.c ef936x.c && "$$tmp"
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_upetmem.c upet/upetmem.c && "$$tmp"
+
+# drawing engine and HSG card, with the memory mapping
+test-hsg:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_hsg.c upet/hsg.c ef936x.c \
+		upet/viccy2.c upet/upetmem.c upet/ctrl.c && "$$tmp"
 
 test-uart:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
@@ -193,7 +201,7 @@ test-usb:
 test-viccy2-sdl:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -DVICCY2_USE_SDL -I. $(SDLINCLUDE) -o "$$tmp" \
-		upet/test_viccy2.c upet/viccy2.c sdl/graphlib.c -ldl && "$$tmp"
+		upet/test_viccy2.c upet/viccy2.c upet/hsg.c ef936x.c sdl/graphlib.c -ldl && "$$tmp"
 
 test-upet-keys:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
@@ -215,14 +223,14 @@ test-menu:
 test-upet-close:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet $(SDLINCLUDE) -o "$$tmp" \
-		upet/test_upet_close.c upet/viccy2.c sdl/graphlib.c \
+		upet/test_upet_close.c upet/viccy2.c upet/hsg.c ef936x.c sdl/graphlib.c \
 		$$(pkg-config --libs sdl2) -ldl && DISPLAY=:dummy SDL_VIDEODRIVER=dummy "$$tmp"
 
 test-updemo:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet -I../lib65816 -I../lib65816/build $(SDLINCLUDE) \
 		-o "$$tmp" upet/test_updemo.c upet/upetmem.c upet/ctrl.c \
-		upet/viccy2.c upet/i2c.c pca9665.c i2cswitch.c hdmimon.c \
+		upet/viccy2.c upet/hsg.c ef936x.c upet/i2c.c pca9665.c i2cswitch.c hdmimon.c \
 		emu65816.c ../lib65816.a && "$$tmp" ../tests/updemo
  
 $(XCBMLIB):

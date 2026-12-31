@@ -48,6 +48,10 @@ static int cpld_mode = -1;
 void ctrl_set_cpld(int flag) { cpld_mode = flag; }
 void ctrl_set_ident(int h, int v, const char *t) { (void)h; (void)v; (void)t; }
 unsigned long long cpu_get_ns(void) { return 0; }
+uchar *mem_ext_ram(int video) { (void)video; return NULL; }
+void ef936x_set_ext_ram(uchar *ram) { (void)ram; }
+static int hsg_fitted = 1;
+void hsg_set_fitted(int flag) { hsg_fitted = flag; }
 static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }
 void piavia_config_init(void) {}
@@ -107,7 +111,11 @@ int main(int argc, char **argv) {
 			assert(!i2c || (io_rd(i) == 0xaa && io_peek(i) == 0xbb));
 		}
 		assert(upet_hardware_option("CPLD") == 0 && !i2c_fitted);
+		assert(!hsg_fitted);
 		assert(upet_hardware_option("-CPLD") == 0 && i2c_fitted);
+		assert(hsg_fitted);
+		assert(upet_hardware_option("-HSG") == 0 && !hsg_fitted);
+		assert(upet_hardware_option("HSG") == 0 && hsg_fitted);
 		assert(upet_hardware_option("-I2CSWITCH,-HDMI") == 0);
 		assert(i2c_fitted && !i2c_switch && !i2c_monitor);
 		assert(upet_hardware_option("I2CX") != 0 && i2c_fitted);

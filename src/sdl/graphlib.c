@@ -47,6 +47,7 @@ typedef Sint32            SDL2_Sint32;
 #define SDL2_WINDOWPOS_CENTERED       SDL_WINDOWPOS_CENTERED
 #define SDL2_WINDOW_SHOWN             SDL_WINDOW_SHOWN
 #define SDL2_WINDOW_RESIZABLE         SDL_WINDOW_RESIZABLE
+#define SDL2_WINDOW_FULLSCREEN_DESKTOP SDL_WINDOW_FULLSCREEN_DESKTOP
 #define SDL2_RENDERER_SOFTWARE        SDL_RENDERER_SOFTWARE
 #define SDL2_RENDERER_ACCELERATED     SDL_RENDERER_ACCELERATED
 #define SDL2_RENDERER_PRESENTVSYNC    SDL_RENDERER_PRESENTVSYNC
@@ -105,6 +106,7 @@ typedef struct {
 /* SDL_CreateWindow flags */
 #define SDL2_WINDOW_SHOWN       0x00000004u
 #define SDL2_WINDOW_RESIZABLE   0x00000020u
+#define SDL2_WINDOW_FULLSCREEN_DESKTOP 0x00001001u
 
 /* SDL_CreateRenderer flags */
 #define SDL2_RENDERER_SOFTWARE     0x00000001u
@@ -281,6 +283,9 @@ static struct {
     int            (*SetRelativeMouseMode)(SDL2_bool enabled);
     void           (*GetWindowSize)(SDL2_Window *window, int *w, int *h);
     void           (*SetWindowSize)(SDL2_Window *window, int w, int h);
+    int            (*SetWindowFullscreen)(SDL2_Window *window,
+                                          SDL2_Uint32 flags);
+    int            (*GetDisplayUsableBounds)(int display, SDL2_Rect *rect);
 } g_sdl;
 
 /*
@@ -347,6 +352,8 @@ static int load_sdl2(void)
     LOAD_SDL2(SetRelativeMouseMode);
     LOAD_SDL2(GetWindowSize);
     LOAD_SDL2(SetWindowSize);
+    LOAD_SDL2(SetWindowFullscreen);
+    LOAD_SDL2(GetDisplayUsableBounds);
 
 #undef LOAD_SDL2
 
@@ -385,6 +392,42 @@ static SDL2_Texture *g_bar_texture = NULL;
 static const graphlib_pixel_t *g_bar = NULL;
 static int g_bar_height = 0;
 
+/* Full screen, and the size of the window for when it is switched off */
+static int g_fullscreen = 0;
+static int g_window_w, g_window_h;
+
+/* Space for the window borders and the title bar, as their real size is not
+ * known before the window is displayed */
+#define BORDER_WIDTH 8
+#define TITLE_HEIGHT 40
+
+/*
+ * Position and size of the new window: twice the size of the picture, or the
+ * largest size that fits on the screen, without panels and the like. There
+ * must also be space for the highest picture with the status bar, as both can
+ * change later.
+ */
+static void first_window_size(int *x, int *y)
+{
+    const int max_h = GRAPHLIB_HEIGHT + GRAPHLIB_BAR_HEIGHT;
+    SDL2_Rect r;
+    double scale = 2.0;
+
+    *x = *y = SDL2_WINDOWPOS_CENTERED;
+    if (g_sdl.GetDisplayUsableBounds(0, &r) == 0 && r.w > 0 && r.h > 0) {
+        int w = r.w - 2 * BORDER_WIDTH;
+        int h = r.h - TITLE_HEIGHT - BORDER_WIDTH;
+
+        if (scale * GRAPHLIB_WIDTH > w) scale = (double)w / GRAPHLIB_WIDTH;
+        if (scale * max_h > h) scale = (double)h / max_h;
+        if (scale < 0.5) scale = 0.5;
+        *x = r.x + (r.w - (int)(scale * GRAPHLIB_WIDTH)) / 2;
+        *y = r.y + TITLE_HEIGHT + (h - (int)(scale * max_h)) / 2;
+    }
+    g_window_w = (int)(scale * GRAPHLIB_WIDTH);
+    g_window_h = (int)(scale * g_height);
+}
+
 /* -------------------------------------------------------------------------
  * Public API
  * ---------------------------------------------------------------------- */
@@ -418,11 +461,15 @@ int graphlib_init(void)
         return -1;
     }
 
+    int x, y;
+    first_window_size(&x, &y);
+
     g_window = g_sdl.CreateWindow(
         "Graphlib Display",
-        SDL2_WINDOWPOS_CENTERED, SDL2_WINDOWPOS_CENTERED,
-        GRAPHLIB_WIDTH, g_height,
-        SDL2_WINDOW_SHOWN | SDL2_WINDOW_RESIZABLE
+        x, y,
+        g_window_w, g_window_h,
+        SDL2_WINDOW_SHOWN | SDL2_WINDOW_RESIZABLE |
+            (g_fullscreen ? SDL2_WINDOW_FULLSCREEN_DESKTOP : 0)
     );
     if (!g_window) {
         fprintf(stderr, "graphlib: SDL_CreateWindow failed: %s\n",
@@ -654,9 +701,45 @@ static void resize_window(int old_total)
     if (!g_window || total == old_total) {
         return;
     }
-    g_sdl.GetWindowSize(g_window, &w, &h);
     g_sdl.RenderSetLogicalSize(g_renderer, GRAPHLIB_WIDTH, total);
+    if (g_fullscreen) {
+        /* only for later */
+        g_window_h = (g_window_h * total + old_total / 2) / old_total;
+        return;
+    }
+    g_sdl.GetWindowSize(g_window, &w, &h);
     g_sdl.SetWindowSize(g_window, w, (h * total + old_total / 2) / old_total);
+}
+
+void graphlib_set_fullscreen(int on)
+{
+    on = on ? 1 : 0;
+    if (!g_window) {
+        g_fullscreen = on;
+        return;
+    }
+    if (on == g_fullscreen) {
+        return;
+    }
+    if (on) {
+        g_sdl.GetWindowSize(g_window, &g_window_w, &g_window_h);
+    }
+    if (g_sdl.SetWindowFullscreen(g_window,
+            on ? SDL2_WINDOW_FULLSCREEN_DESKTOP : 0) != 0) {
+        fprintf(stderr, "graphlib: SDL_SetWindowFullscreen failed: %s\n",
+                g_sdl.GetError());
+        return;
+    }
+    g_fullscreen = on;
+    if (!on) {
+        g_sdl.SetWindowSize(g_window, g_window_w, g_window_h);
+    }
+    graphlib_update();
+}
+
+int graphlib_is_fullscreen(void)
+{
+    return g_fullscreen;
 }
 
 void graphlib_set_height(int height)

@@ -36,6 +36,9 @@ void viccy2_set_clock(unsigned long long (*cb)(void));
  */
 int viccy2_is_selected(unsigned int addr);
 
+/* bring the display up to the current time, before something changes that is displayed */
+void viccy2_sync(void);
+
 /* CRTC emulation */
 void viccy2_wr(scnt, scnt);
 scnt viccy2_rd(scnt);

@@ -800,9 +800,9 @@ static void draw_menu(int selected) {
 	}
 
 	/* up to two rows */
-	menu_text(&scr, MENU_ROWS - 4, 1, MENU_BOLD, message);
+	menu_text(&scr, MENU_ROWS - 3, 1, MENU_BOLD, message);
 	if (strlen(message) > MENU_COLS - 2) {
-		menu_text(&scr, MENU_ROWS - 3, 1, MENU_BOLD, message + MENU_COLS - 1);
+		menu_text(&scr, MENU_ROWS - 2, 1, MENU_BOLD, message + MENU_COLS - 1);
 	}
 
 	snprintf(buf, sizeof(buf), "Key of an entry, or cursor keys and Return.  %sCtrl-%c: continue",

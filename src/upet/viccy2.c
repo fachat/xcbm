@@ -8,6 +8,8 @@
 #include "alarm.h"
 #include "cpu.h"
 #include "graphlib.h"
+#include "ef936x.h"
+#include "hsg.h"
 #include "viccy2.h"
 
 #define VICCY_IRQ_MASK 0x08
@@ -64,6 +66,13 @@ static int mode;			/* R32 b0: attribute, b1: bitmap, b2: extended */
 static int mode_set, hsync_set;		/* R32 / R25 were written in this line */
 static uchar hsync;			/* R25 */
 static int pal_alt;
+
+/*
+ * Display switch of the HSG card: the bitmap of the drawing engine is displayed, with fixed
+ * values instead of those in the registers (the signals e_* in VideoColorVGA.vhd). The
+ * registers keep their values. Only changes between two frames.
+ */
+static int ext_on;
 
 /* rendering of the current line */
 static int line_x;			/* pixels that are done */
@@ -131,7 +140,24 @@ static unsigned int first_visible_line(void) {
 }
 
 static int is_80col(void) {
-	return (regs[8] & 0x80) || (control & 2);
+	return ext_on || (regs[8] & 0x80) || (control & 2);
+}
+
+/*
+ * Registers that define the geometry of the display. With ext_on: 512 x 512 or 512 x 256
+ * pixels, centered. At 60 Hz, about 16 lines at the top and at the bottom are not visible.
+ */
+static unsigned int geometry(int n) {
+	if (!ext_on) return regs[n];
+	switch (n) {
+	case 6: return hsg_display_is_256() ? 32 : 64;
+	case 9: return 7;
+	case 22: return 8;
+	case 38: return 17;
+	case 39: return (regs[8] & 0x40) ? 28 : 49;
+	case 24: return regs[24] & 0x20;	/* only the blink rate */
+	default: return 0;
+	}
 }
 
 /* RGB332 approximations of the VDC reset palette. */
@@ -204,8 +230,13 @@ static unsigned int address(const uchar *p) {
 	return (p[0] << 8) | p[1];
 }
 
+/* r36: bits 0-3 are latched here, bit 4 is the interrupt output of the drawing engine */
+static uchar irq_status(void) {
+	return (regs[36] & 0x0f) | (ef936x_irq() ? 0x10 : 0);
+}
+
 static void update_irq(void) {
-	int active = (regs[35] & regs[36] & 15) != 0;
+	int active = (regs[35] & irq_status()) != 0;
 	if (active != irq_state) {
 		irq_state = active;
 		cpu_set_irq(VICCY_IRQ_MASK, active);
@@ -229,7 +260,7 @@ static void render_sprites(unsigned int y, uchar *dest, int from, int to) {
 		if (!(flags & 1)) continue;
 		x0 = fine ? (int)sprite_x[sprite] + SPRITE_X_FINE
 			  : (int)(sprite_x[sprite] & ~1u) + SPRITE_X;
-		y0 = ((sprite_y[sprite] & ~1u) | (~regs[39] & 1)) + 2;
+		y0 = ((sprite_y[sprite] & ~1u) | (~geometry(39) & 1)) + 2;
 		if (flags & 2) xs *= 2;
 		if (flags & 4) ys *= 2;
 		row = ((int)y - y0) / ys;
@@ -273,18 +304,18 @@ void viccy2_set_text_callback(viccy2_text_callback_t cb) {
 }
 
 static int is_interlace(void) {
-	return cpld || (regs[8] & 0x22);	/* also with TV timing */
+	return cpld || ext_on || (regs[8] & 0x22);	/* also with TV timing */
 }
 
 static int is_double(void) {
 	/* with TV timing, the real machine only has half of the rasterlines,
 	   which is shown as doubled lines here */
-	return (regs[8] & 1) && !(regs[8] & 0x20);
+	return (ext_on ? !hsg_display_is_256() : regs[8] & 1) && !(regs[8] & 0x20);
 }
 
 /* number of characters per line */
 static int num_columns(void) {
-	return is_80col() ? slots_per_line : slots_per_line >> 1;
+	return ext_on ? 64 : is_80col() ? slots_per_line : slots_per_line >> 1;
 }
 
 /* is this rasterline displayed (and fetched) at all? Without interlace, every
@@ -306,12 +337,16 @@ static void capture_text_row(void) {
  * register. In the line after a raster match, the alternate ones if enabled in R40.
  */
 static void update_modes(void) {
-	if (rline == 0 || mode_set)
+	if (ext_on)
+		mode = 2;
+	else if (rline == 0 || mode_set)
 		mode = regs[32] & 7;
 	else if (is_match_d && (regs[40] & 0x20))
 		mode = ((regs[40] >> 2) & 1) | (regs[40] & 2) | ((regs[40] >> 1) & 4);
 
-	if (rline == 0 || hsync_set)
+	if (ext_on)
+		hsync = 0;
+	else if (rline == 0 || hsync_set)
 		hsync = regs[25];
 	else if (is_match_d && (regs[41] & 0x40))
 		hsync = alternate[4];
@@ -327,7 +362,7 @@ static void update_modes(void) {
  * match value is ignored, and the match is on the odd line of the line pair.
  */
 static unsigned int raster_match_line(void) {
-	return (regs[8] & 0x22) ? raster_match : raster_match | 1;
+	return is_interlace() ? raster_match : raster_match | 1;
 }
 
 /* rising edge of h_zero in VideoVBorder.vhd */
@@ -343,13 +378,13 @@ static void advance_rows(void) {
 	if (!v_state) {
 		if (v_next) {
 			vh_cnt = 0;
-			rcline_cnt = regs[24] & 15;
+			rcline_cnt = geometry(24) & 15;
 			rline_cnt0 = 0;
 			v_state = 1;
 		}
 		return;
 	}
-	if (is_match && (regs[41] & 0x80))
+	if (is_match && (regs[41] & 0x80) && !ext_on)
 		rcline_cnt = regs[41] & 15;
 	else if (last_line_of_char)
 		rcline_cnt = 0;
@@ -361,9 +396,9 @@ static void advance_rows(void) {
 
 /* falling edge of h_zero in VideoVBorder.vhd and VideoColorVGA.vhd */
 static void check_rows(void) {
-	unsigned int vpos = cpld ? regs[39] - 1 : regs[39];
-	unsigned int v_shift = regs[24] & 15;
-	unsigned int first = (regs[24] & 0x10) ? 1 : 0;
+	unsigned int vpos = cpld ? regs[39] - 1 : geometry(39);
+	unsigned int v_shift = geometry(24) & 15;
+	unsigned int first = (geometry(24) & 0x10) ? 1 : 0;
 	int is_first = !rline_cnt0 || is_double();
 	int is_last = rline_cnt0 || is_double();
 
@@ -371,12 +406,12 @@ static void check_rows(void) {
 	last_line_of_char = 0;
 	if (rline == 0) y_border = 1;
 	if (v_state) {
-		last_line_of_char = rcline_cnt == (regs[9] & 15) && is_last;
+		last_line_of_char = rcline_cnt == (geometry(9) & 15) && is_last;
 		if (!cpld && rcline_cnt == (regs[23] & 15) && is_first) vis_line_of_char = 0;
 		if (rcline_cnt == 0) vis_line_of_char = 1;
 		if (rcline_cnt == v_shift && vh_cnt == first) y_border = 0;
 		if (rcline_cnt == v_shift && is_first &&
-		    vh_cnt == ((regs[6] - first) & 0xff)) y_border = 1;
+		    vh_cnt == ((geometry(6) - first) & 0xff)) y_border = 1;
 	}
 
 	if (rcline_cnt == (regs[10] & 31)) {
@@ -402,6 +437,8 @@ static void start_line(void) {
 	int was_first = v_next;
 	int was_last = last_line_of_char;
 
+	if (rline == 0) ext_on = !cpld && hsg_display();
+
 	advance_rows();
 
 	is_match_d = is_match;
@@ -414,6 +451,7 @@ static void start_line(void) {
 
 	check_rows();
 	update_modes();
+	ef936x_set_vblank(y_border);
 
 	if (!is_new_line(mode & 2) || is_interlace()) vid_addr = vid_addr_hold;
 	if (!is_new_line(0) || is_interlace()) attr_addr = attr_addr_hold;
@@ -440,14 +478,14 @@ static void end_window(void) {
 	vid_addr += num_columns() - not_fetched;
 	attr_addr += num_columns() - not_fetched;
 	if (v_next) {
-		vid_addr_hold = address(&regs[12]);
+		vid_addr_hold = ext_on ? hsg_display_address() & 0xffff : address(&regs[12]);
 		attr_addr_hold = address(&regs[20]);
 		return;
 	}
 	if (is_new_line(0)) attr_addr_hold = attr_addr + regs[27];
-	if (is_new_line(mode & 2)) vid_addr_hold = vid_addr + regs[27];
+	if (is_new_line(mode & 2)) vid_addr_hold = vid_addr + geometry(27);
 	/* alternate values on raster match */
-	if (is_match && (regs[40] & 0x80)) vid_addr_hold = address(&alternate[0]);
+	if (is_match && (regs[40] & 0x80) && !ext_on) vid_addr_hold = address(&alternate[0]);
 	if (is_match && (regs[40] & 0x40)) attr_addr_hold = address(&alternate[2]);
 }
 
@@ -466,6 +504,11 @@ static unsigned int fetch_cell(int col, uchar *attrp) {
 	int cursor = 0, reverse, underline = 0;
 	uchar attr = 0;
 
+	/* no reverse or cursor. Only here, the bitmap can be in another bank */
+	if (ext_on) {
+		*attrp = 0;
+		return vram[(hsg_display_address() & 0x70000) | addr];
+	}
 	if (mode & 5) attr = vram[(attr_addr + col - not_fetched) & 0xffff];
 	if (mode & 2) {
 		bits = vram[addr];
@@ -486,7 +529,7 @@ static unsigned int fetch_cell(int col, uchar *attrp) {
 
 /* colour of a pixel, depending on the mode. Sets *fgp if it is no background */
 static uchar pixel_colour(unsigned int bits, uchar attr, int pixel, uchar *fgp) {
-	int width = regs[22] & 15;
+	int width = geometry(22) & 15;
 	int bit;
 
 	if (is_multicolour(attr)) {
@@ -512,7 +555,7 @@ static uchar pixel_colour(unsigned int bits, uchar attr, int pixel, uchar *fgp) 
 /* render the current line up to pixel "to" (exclusive), with the current registers */
 static void render(int to) {
 	int xscale = is_80col() ? 1 : 2;
-	int left = cpld ? 40 : (regs[38] & 0x7f) * 8 + WINDOW_X;
+	int left = cpld ? 40 : (geometry(38) & 0x7f) * 8 + WINDOW_X;
 	int width = num_columns() * 8 * xscale;
 	/* the border extension (R25 b4) covers one character on each side */
 	int ext = (hsync & 0x10) ? 8 * xscale : 0;
@@ -541,7 +584,7 @@ static void render(int to) {
 		if (visible && !is_line_fetched()) {
 			memset(dest + from, 0, to - from);
 		} else if (visible) {
-			int display = vram && (regs[32] & 0x10) && !(control & 0x80) && !y_border;
+			int display = vram && (ext_on || (regs[32] & 0x10)) && !(control & 0x80) && !y_border;
 			memset(dest + from, colour(regs[34], pal_alt), to - from);
 			for (x = from; display && x < to; x++) {
 				int sx = x - left;
@@ -617,6 +660,12 @@ static unsigned long long video_clock(void) {
 	return clock_cb ? clock_cb() : (unsigned long long)context->clk * clocks_per_us();
 }
 
+/* the interrupt output of the drawing engine has changed */
+static void ef936x_irq_cb(int active) {
+	(void)active;
+	update_irq();
+}
+
 /*
  * Bring the display up to the current time. This is called at the start of
  * each line, and before any register changes, so that a change is visible from this
@@ -646,6 +695,10 @@ static void run_video(void) {
 	}
 	if (now > line_start)
 		render((int)((now - line_start) / 2) - PIXELS_BEFORE);
+}
+
+void viccy2_sync(void) {
+	run_video();
 }
 
 static void viccy2_rline_cb(alarm_t *alarm, CLOCK current) {
@@ -683,12 +736,14 @@ void viccy2_init(alarm_context_t *actx, uchar *memory, int display_available) {
 	is_match = is_match_d = 0;
 	last_attr = 0;
 	text_done = 0;
+	ext_on = 0;
 	memset(text_cells, 0x20, sizeof(text_cells));
 	if (cpld) cpld_apply();
 	context = actx;
 	vram = memory;
 	have_display = display_available;
 	pixbuf = display_available ? graphlib_get_framebuffer() : headless_pixels;
+	ef936x_init(actx, memory, video_clock, ef936x_irq_cb);
 	alarm_init(&v2_alarm, "viccy2", actx, &viccy2_rline_cb, 0, NULL);
 	/* the first rasterline starts now */
 	line_start = video_clock();
@@ -726,7 +781,7 @@ static int sprite_x_shift(int sprite) {
 }
 
 static int sprite_y_shift(int sprite) {
-	return ((regs[8] & 3) == 3 || (sprite_ctrl[sprite] & 0x40)) ? 0 : 1;
+	return ((ext_on ? !hsg_display_is_256() : (regs[8] & 3) == 3) || (sprite_ctrl[sprite] & 0x40)) ? 0 : 1;
 }
 
 static void write_sprite_position(unsigned int n, uchar value) {
@@ -765,8 +820,14 @@ static uchar read_sprite_position(unsigned int n) {
 	}
 }
 
+/* r64-r95 with r63 = 255: drawing engine */
+static int is_engine(unsigned int n) {
+	return n >= 64 && n < 96 && regs[63] == 0xff;
+}
+
 static void write_register(unsigned int n, uchar value) {
 	uchar *p = register_ptr(n);
+	if (is_engine(n)) { ef936x_wr(n - 64, value); return; }
 	if (is_sprite_position(n)) { write_sprite_position(n, value); return; }
 	if (!p) return;
 	if (n == 1) {
@@ -775,7 +836,16 @@ static void write_register(unsigned int n, uchar value) {
 	}
 	if (n == 30) { raster_match = (raster_match & 0x300) | value; return; }
 	if (n == 31) { raster_match = (raster_match & 0xff) | ((value & 3) << 8); return; }
-	if (n == 36) { regs[36] &= ~value; update_irq(); return; }
+	if (n == 36) {
+		regs[36] &= ~value;
+		if ((value & 0x10) && hsg_is_fitted()) ef936x_clear_irq();
+		update_irq();
+		return;
+	}
+	/* register windows that do not exist cannot be selected */
+	if (n == 63 && value != 0 && value != 4 && value != 6 &&
+	    !(value == 0xff && hsg_is_fitted())) return;
+	if (n == 35) value &= hsg_is_fitted() ? 0x1f : 0x0f;
 	if (n == 8 && (regs[32] & 0x80)) value = (value & 15) | (*p & 0xf0);
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) value ^= 0x80;
 	if (n == 9 && (regs[32] & 0x80)) {
@@ -816,15 +886,16 @@ static int in_vsync(void) {
 
 static scnt read_register(unsigned int n) {
 	uchar *p = register_ptr(n);
+	if (is_engine(n)) return ef936x_peek(n - 64);
 	if (is_sprite_position(n)) return read_sprite_position(n);
 	if (n == 1) return r1_is_doubled() ? slots_per_line >> 1 : slots_per_line;
 	if (n == 30) return counted_line() & 0xff;
 	if (n == 31) return (counted_line() >> 8) & 3;
-	if (n == 36) return regs[36] | ((regs[35] & regs[36] & 15) ? 0x80 : 0);
+	if (n == 36) return irq_status() | ((regs[35] & irq_status()) ? 0x80 : 0);
 	/* b6 is 1 outside of the horizontal sync */
 	if (n == 37) return (in_hsync() ? 0 : 0x40) | (in_vsync() ? 0x20 : 0);
 	/* the modes read back as they are in use */
-	if (n == 32) return (regs[32] & ~7) | mode;
+	if (n == 32) return ext_on ? regs[32] : (regs[32] & ~7) | mode;
 	if (n == 40) return regs[40] & ~0x10;
 	if (!p) return 0xff;
 	if ((n == 12 || n == 14) && (regs[32] & 0x80)) return *p ^ 0x80;
@@ -865,9 +936,17 @@ scnt viccy2_peek(scnt addr) {
 	return 0xff;
 }
 
+/* register number that is accessed at this port, or -1 */
+static int selected_register(unsigned int port) {
+	if (port == 1 || port == 3) return index_reg;
+	return port >= 4 && port < 96 && (regs[32] & 0x40) ? (int)port : -1;
+}
+
 scnt viccy2_rd(scnt addr) {
 	scnt value = viccy2_peek(addr);
 	if (cpld) return value;
+	/* reading STATUS clears the interrupts of the drawing engine */
+	if (selected_register(addr & 0x7f) == 64 && is_engine(64)) ef936x_clear_irq();
 	if ((addr & 0x7f) == 3) index_reg = (index_reg + 1) & 0x7f;
 	return value;
 }

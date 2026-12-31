@@ -2,9 +2,11 @@
 #include <assert.h>
 #include <curses.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <SDL2/SDL.h>
 
+#include "config.h"
 #include "graphlib.h"
 #include "menu.h"
 #include "sdlmenu.h"
@@ -15,6 +17,89 @@ static int requests, keys, texts, releases;
 /* instead of menu.c */
 void menu_set_display(const menu_display_t *disp) { display = disp; }
 void menu_request(void) { requests++; }
+
+/* instead of config.c */
+static config_t *options;
+static const config_saved_t *saved;
+static cfgmode_t *commands;
+void config_register(config_t *pars) { options = pars; }
+void config_register_saved(const config_saved_t *s) { saved = s; }
+void config_register_cmds(cfgmode_t *cmds) { commands = cmds; }
+
+static void check_size(int fullscreen, int width, int height) {
+	SDL_Window *win = SDL_GetWindowFromID(1);
+	int w, h;
+
+	assert(win && graphlib_is_fullscreen() == fullscreen);
+	assert(!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) == !fullscreen);
+	SDL_GetWindowSize(win, &w, &h);
+	assert(w == width && h == height);
+}
+
+/*
+ * The dummy display has 1024 x 768 pixels, so the double size does not fit. The window gets
+ * the largest size that leaves space for its borders and the status bar
+ */
+static void test_fullscreen(void) {
+	static menu_status_t status;
+	const int w = GRAPHLIB_WIDTH, h = GRAPHLIB_HEIGHT;
+	SDL_Window *win;
+	char value[40] = "";
+	int ww, wh, x, y;
+	FILE *fp;
+
+	/* default */
+	assert(graphlib_init() == 0);
+	sdlmenu_init();
+	win = SDL_GetWindowFromID(1);
+	SDL_GetWindowSize(win, &ww, &wh);
+	SDL_GetWindowPosition(win, &x, &y);
+	check_size(0, ww, wh);
+	assert(ww > w && ww < 1024 && abs(ww * h - wh * w) <= w + h);
+	display->status(&status);
+	graphlib_update();
+	SDL_GetWindowSize(win, &ww, &wh);
+	assert(x > 0 && y >= 30 && x + ww < 1024 && y + wh <= 768 && y + wh > 740);
+	display->status(NULL);
+
+	/* full screen with the menu, and back */
+	assert(!strcmp(commands[0].value(0), "off"));
+	SDL_SetWindowSize(win, w * 5 / 4, h * 5 / 4);
+	commands[0].cmd(0);
+	check_size(1, 1024, 768);
+	assert(!strcmp(commands[0].value(0), "on"));
+	/* the picture changes its height while it is full screen */
+	display->status(&status);
+	graphlib_set_height(GRAPHLIB_HEIGHT_60HZ);
+	graphlib_update();
+	check_size(1, 1024, 768);
+	commands[0].cmd(0);
+	check_size(0, w * 5 / 4, (GRAPHLIB_HEIGHT_60HZ + GRAPHLIB_BAR_HEIGHT) * 5 / 4);
+	display->status(NULL);
+	graphlib_set_height(h);
+
+	/* saved options */
+	fp = tmpfile();
+	assert(fp);
+	saved->save(fp, saved->name);
+	rewind(fp);
+	assert(fgets(value, sizeof(value), fp) && !strcmp(value, "fullscreen=off\n"));
+	fclose(fp);
+	assert(saved->load("on") == 0);
+	check_size(1, 1024, 768);
+	assert(saved->load("nothing") != 0);
+	saved->reset();
+	assert(!graphlib_is_fullscreen());
+	graphlib_cleanup();
+
+	/* option, before there is a window */
+	assert(!strcmp(options[0].lname, "fullscreen") && options[0].sname == 'f');
+	assert(options[0].set_param(NULL) == 0);
+	assert(graphlib_init() == 0);
+	check_size(1, 1024, 768);
+	graphlib_set_fullscreen(0);
+	graphlib_cleanup();
+}
 
 static void emu_key(int keycode, int scancode, int pressed) {
 	if (scancode == -1) releases++;
@@ -46,6 +131,8 @@ int main(void) {
 	static menu_screen_t scr;
 	graphlib_pixel_t *fb;
 
+	sdlmenu_config_init();
+	test_fullscreen();
 	assert(graphlib_init() == 0);
 	graphlib_poll_events();
 	graphlib_set_key_callback(emu_key);
@@ -143,6 +230,7 @@ int main(void) {
 		int w, h;
 
 		assert(win);
+		SDL_SetWindowSize(win, GRAPHLIB_WIDTH, GRAPHLIB_HEIGHT);
 		SDL_GetWindowSize(win, &w, &h);
 		assert(w == GRAPHLIB_WIDTH && h == GRAPHLIB_HEIGHT);
 		memset(status.text, 'A', MENU_COLS);

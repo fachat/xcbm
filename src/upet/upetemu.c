@@ -43,6 +43,8 @@ void piavia_config_init(void);
 #include	"sdlkeys.h"
 #include	"serial.h"
 #include	"i2c.h"
+#include	"ef936x.h"
+#include	"hsg.h"
 #include	"max3421e.h"
 #include	"usbdev.h"
 #include	"usbinput.h"
@@ -104,6 +106,9 @@ static int rtc_set_img(const char *name) {
  *   HDMI		a monitor is connected to the HDMI port, and can be read
  *			through I2C (bus 3 of the switch). This is the default,
  *			use '-HDMI' to unplug it
+ *   HSG			the FPGA has the EF9365/EF9366 drawing engine (r63 = 255 of the
+ *			Viccy), and emulates the HSG card at $af00 (register bank $fc).
+ *			This is the default, use '-HSG' to remove it. Not with CPLD
  *   RTC=yyyymmdd-hhmm	RTC start time
  */
 /* RTC time source: emulated time, or the host clock with REALCLK */
@@ -115,15 +120,15 @@ void upet_rtc_set_clock(void) {
 
 enum {
 	HW_UART1, HW_UART2, HW_LOW32KFONLY, HW_CPLD, HW_VIAPIATESTS, HW_REALCLK,
-	HW_USB, HW_EXTRAM, HW_I2C, HW_I2CSWITCH, HW_HDMI, HW_NUM
+	HW_USB, HW_EXTRAM, HW_I2C, HW_I2CSWITCH, HW_HDMI, HW_HSG, HW_NUM
 };
 
 static const char *hw_names[HW_NUM] = {
 	"UART1", "UART2", "LOW32KFONLY", "CPLD", "VIAPIATESTS", "REALCLK",
-	"USB", "EXTRAM", "I2C", "I2CSWITCH", "HDMI"
+	"USB", "EXTRAM", "I2C", "I2CSWITCH", "HDMI", "HSG"
 };
 
-#define	HW_DEFAULTS	{ 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1 }
+#define	HW_DEFAULTS	{ 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1 }
 static const int hw_defaults[HW_NUM] = HW_DEFAULTS;
 
 /* what the emulated machine has */
@@ -181,6 +186,8 @@ static void hw_apply(void) {
 	upet_rtc_set_clock();
 	max3421e_set_fitted(enabled[HW_USB]);
 	mem_set_extram(enabled[HW_EXTRAM]);
+	ef936x_set_ext_ram(enabled[HW_EXTRAM] ? mem_ext_ram(1) : NULL);
+	hsg_set_fitted(enabled[HW_HSG] && !enabled[HW_CPLD]);
 	i2c_configure(enabled[HW_I2C] && !enabled[HW_CPLD], enabled[HW_I2CSWITCH], enabled[HW_HDMI]);
 }
 
@@ -347,6 +354,7 @@ static cfgmode_t hw_cmds[] = {
 	{ "9", hw_toggle, "I2C          I2C master (Ultra-CPU 3.0A)", hw_value, HW_I2C },
 	{ "a", hw_toggle, "I2CSWITCH    I2C busses behind a TCA9548A", hw_value, HW_I2CSWITCH },
 	{ "b", hw_toggle, "HDMI         monitor at the HDMI port", hw_value, HW_HDMI },
+	{ "c", hw_toggle, "HSG          drawing engine and HSG card", hw_value, HW_HSG },
 	{ "r", config_cmd_restart, "Restart the emulator with the current settings" },
 	{ NULL }
 };
@@ -421,7 +429,7 @@ static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
 	{ "machine", 'M', "name", upet_machine_option, "Machine to identify as: emulator (default), micropet30b, micropet31a, ultracpu14a, ultracpu20a, ultracpu21a, ultracpu30a, ultracpu31a, ultipet12a, ultipet13a, ultipet13ahdmi. Also sets the matching hardware options, so use -H after it" },
-	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM,I2C,I2CSWITCH,HDMI enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
+	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM,I2C,I2CSWITCH,HDMI,HSG enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
 
@@ -454,6 +462,7 @@ int main(int argc, char *argv[])
 	config_register_saved(&hw_saved);
 	config_register_cmds(hw_menu);
 	piavia_config_init();
+	sdlmenu_config_init();
 
 	// init virtual device table
 	devices_init();

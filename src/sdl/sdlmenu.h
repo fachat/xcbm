@@ -8,4 +8,9 @@
  */
 void sdlmenu_init(void);
 
+/*
+ * Register the option for full screen (-f). To be called before the options are evaluated
+ */
+void sdlmenu_config_init(void);
+
 #endif

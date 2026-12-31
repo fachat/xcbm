@@ -1,2 +1,2 @@
-sdlmenu.o: sdl/sdlmenu.c sdl/graphlib.h menu.h sdl/menufont.h \
+sdlmenu.o: sdl/sdlmenu.c config.h sdl/graphlib.h menu.h sdl/menufont.h \
  sdl/sdlmenu.h

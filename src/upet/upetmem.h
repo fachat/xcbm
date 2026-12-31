@@ -30,5 +30,7 @@ uchar *mem_video_ram(void);
 void mem_set_extram(int flag);
 int mem_get_extram(void);
 uchar *mem_ext_ram(int video);
+/* registers of the HSG card at $af00-$afff in bank 0, see hsg.h */
+void mem_set_hsg(int flag);
 
 

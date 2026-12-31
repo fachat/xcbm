@@ -16,6 +16,7 @@
 #include 	"upetvideo.h"
 #include 	"mon.h"
 #include 	"spi.h"
+#include 	"hsg.h"
 
 /*******************************************************************/
 
@@ -113,6 +114,42 @@ static void video_window_page9_write(meminfo_t *inf, scnt addr, scnt value) {
 
 static meminfo_t video_window_page9 = {
 	0, NULL, NULL, video_window_page9_write, NULL, NULL, NULL
+};
+
+/*
+ * Registers of the HSG card at $af00-$afff ($e801 bit 0 in register bank $fc). They
+ * replace the memory there (hsgio in MapperPET.vhd): it is not written to, whatever is mapped
+ * to $axxx, and the write protection has no effect on them.
+ */
+static int hsg;
+static meminfo_t *hsg_below;		// what is mapped to the rest of $axxx
+
+static int is_hsg(scnt addr) {
+	return (addr & 0x0f00) == 0x0f00;
+}
+
+static void hsg_page_write(meminfo_t *inf, scnt addr, scnt value) {
+	(void)inf;
+	if (is_hsg(addr)) hsg_wr(addr & 0xff, value);
+	else if (hsg_below->mt_wr) hsg_below->mt_wr[addr & 0x0fff] = value;
+}
+
+static scnt hsg_page_below(scnt addr) {
+	return hsg_below->mt_rd ? hsg_below->mt_rd[addr & 0x0fff] : 0xa0 | ((addr >> 8) & 0x0f);
+}
+
+static scnt hsg_page_read(meminfo_t *inf, scnt addr) {
+	(void)inf;
+	return is_hsg(addr) ? hsg_rd(addr & 0xff) : hsg_page_below(addr);
+}
+
+static scnt hsg_page_peek(meminfo_t *inf, scnt addr) {
+	(void)inf;
+	return is_hsg(addr) ? hsg_peek(addr & 0xff) : hsg_page_below(addr);
+}
+
+static meminfo_t hsg_page = {
+	0, NULL, NULL, hsg_page_write, hsg_page_read, hsg_page_peek, NULL
 };
 
 uchar *mem_video_ram(void) {
@@ -260,6 +297,13 @@ void setmap(void) {
 			video_window_page9.mt_rd = cpumap[i].inf->mt_rd;
 			cpumap[i].inf = &video_window_page9;
 		}
+		// registers of the HSG card
+		if (i == 10 && hsg) {
+			hsg_below = cpumap[i].inf;
+			hsg_page.page = hsg_below->page;
+			hsg_page.traplist = hsg_below->traplist;
+			cpumap[i].inf = &hsg_page;
+		}
 		// mask/comp flags for I/O area
 		if (i == 14) {
 			// I/O memory space 
@@ -368,6 +412,12 @@ void mem_set_no_hibank(int flag) {
 
 int mem_has_hibank(void) {
 	return !no_hibank;
+}
+
+/* map the registers of the HSG card to $af00-$afff */
+void mem_set_hsg(int flag) {
+	hsg = flag ? 1 : 0;
+	setmap();
 }
 
 /* -H EXTRAM: the extended RAM of the Ultra-CPU 3.0A is fitted */

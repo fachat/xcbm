@@ -24,6 +24,7 @@ char *logout_x(const char *file, int line, int level, char *format, ...) {
 	return NULL;
 }
 void cpu_set_irq(scnt mask, uchar value) { (void)mask; irq = value; }
+void mem_set_hsg(int flag) { (void)flag; }
 #ifndef VICCY2_USE_SDL
 graphlib_pixel_t *graphlib_get_framebuffer(void) { return pixels; }
 void graphlib_update(void) { updates++; }

@@ -29,6 +29,9 @@ void spi_ipl(uchar *v) { (void)v; }
 void io_wr(scnt a, scnt v) { (void)a; (void)v; }
 scnt io_rd(scnt a) { (void)a; return 0; }
 scnt io_peek(scnt a) { (void)a; return 0; }
+void hsg_wr(scnt a, scnt v) { (void)a; (void)v; }
+scnt hsg_rd(scnt a) { (void)a; return 0; }
+scnt hsg_peek(scnt a) { (void)a; return 0; }
 
 int main(void) {
 	uchar *vram;

@@ -17,6 +17,7 @@
 #include "upetvideo.h"
 #include "viccy2.h"
 #include "i2c.h"
+#include "hsg.h"
 
 /* read-back values */
 
@@ -39,12 +40,14 @@ static int cpld;
  *   $fe, $fd	readable identification, 14 characters each; $e80f is the next bank
  *   $e8	open bus. Selected after power-on
  *   $00	hardware identification
- * The other banks of the real machines are not emulated: $fc (HSG card), and $fb
- * (other bus masters). As in an FPGA without them, they cannot be selected.
+ *   $fc	hardware extensions, i.e. the HSG card. Only with -H HSG
+ * Bank $fb of the real machines (other bus masters) is not emulated. As in an FPGA
+ * without it, it cannot be selected.
  */
 #define	BANK_UPET	0xff
 #define	BANK_TEXT1	0xfe
 #define	BANK_TEXT2	0xfd
+#define	BANK_EXT	0xfc
 #define	BANK_OPEN	0xe8
 #define	BANK_IDENT	0x00
 
@@ -52,8 +55,8 @@ static int cpld;
 
 #define	IDENT_FORMAT	0xe2
 #define	IDENT_HWID_H	0xaf
-/* feature version: 1 would be with the HSG card */
-#define	IDENT_FEATURES	0x00
+/* feature version: 1 with the drawing engine and the HSG card */
+#define	IDENT_FEATURES	(hsg_is_fitted() ? 0x01 : 0x00)
 
 static byte reg_bank = BANK_OPEN;
 
@@ -77,6 +80,9 @@ static void bank_select(byte bank) {
 	case BANK_IDENT:
 		reg_bank = bank;
 		break;
+	case BANK_EXT:
+		if (hsg_is_fitted()) reg_bank = bank;
+		break;
 	default:
 		break;
 	}
@@ -99,6 +105,8 @@ static byte bank_rd(int reg) {
 		case 15: return BANK_TEXT1;
 		default: return 0;
 		}
+	case BANK_EXT:
+		return (reg == 1 && hsg_is_enabled()) ? 0x01 : 0;
 	case BANK_TEXT1:
 	case BANK_TEXT2:
 		if (reg == 15) return second ? 0 : BANK_TEXT2;
@@ -129,8 +137,11 @@ int ctrl_is_reg(scnt adr) {
 /* write control ports e800-e807, and e80b (high 32k bank); or the selected register bank */
 void ctrl_wr(scnt adr, scnt val) {
 
-	/* in the other banks, there is only the bank select to write to */
-	if (!cpld && (adr & 0x0f) != 0 && reg_bank != BANK_UPET) return;
+	/* in the other banks, there are only the bank select and the HSG card to write to */
+	if (!cpld && (adr & 0x0f) != 0 && reg_bank != BANK_UPET) {
+		if (reg_bank == BANK_EXT && (adr & 0x0f) == 1) hsg_set_enable(val);
+		return;
+	}
 
 	switch (adr & 0x0f) {
 	case 0:

@@ -46,6 +46,7 @@ void mem_set_no_hibank(int flag) { (void)flag; }
 void mem_set_extram(int flag) { (void)flag; }
 static int cpld_mode = -1;
 void ctrl_set_cpld(int flag) { cpld_mode = flag; }
+void ctrl_set_ident(int h, int v, const char *t) { (void)h; (void)v; (void)t; }
 unsigned long long cpu_get_ns(void) { return 0; }
 static int fixture_mode = -1;
 void piavia_set_fixture(int flag) { fixture_mode = flag; }

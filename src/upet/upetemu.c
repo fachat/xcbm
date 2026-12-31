@@ -3,8 +3,9 @@
 #include	<stdlib.h>
 #include	<string.h>
 #include	<getopt.h>
+#include	<time.h>
+#include	<sys/stat.h>
 
-//#include	<time.h>
 #include	<math.h>
 
 #include  	"log.h"
@@ -207,6 +208,94 @@ int upet_hardware_option(const char *list) {
 }
 
 /*
+ * The machine that the identification registers report (-M). This also sets the
+ * hardware that only some of the boards have; -H after -M can still change it.
+ * The names are those of the FPGA projects.
+ */
+#define	MACHINE_DEFAULT	0
+
+static const struct machine_s {
+	const char	*name;
+	int		hwid_l;		// board family / FPGA generation
+	int		version;	// board version
+	const char	*text;
+	int		extram, i2c, i2cswitch, hdmi;
+} machines[] = {
+	/* the emulator itself: family 3, and no FPGA */
+	{ "emulator",		0x30, 0x02, "XUPET 0.2",	0, 1, 1, 1 },
+	{ "micropet30b",	0x01, 0x30, "MICROPET 3.0B",	0, 0, 0, 0 },
+	{ "micropet31a",	0x01, 0x31, "MICROPET 3.1A",	0, 0, 0, 0 },
+	{ "ultracpu14a",	0x11, 0x14, "ULTRACPU 1.4A",	0, 0, 0, 0 },
+	{ "ultracpu20a",	0x11, 0x20, "ULTRACPU 2.0A",	0, 0, 0, 0 },
+	{ "ultracpu21a",	0x11, 0x21, "ULTRACPU 2.1A",	0, 0, 0, 0 },
+	{ "ultracpu30a",	0x12, 0x30, "ULTRACPU 3.0A",	1, 1, 1, 1 },
+	{ "ultracpu31a",	0x12, 0x31, "ULTRACPU 3.1A",	1, 1, 1, 1 },
+	{ "ultipet12a",		0x21, 0x12, "ULTIPET 1.2A",	0, 1, 0, 0 },
+	{ "ultipet13a",		0x21, 0x13, "ULTIPET 1.3A",	0, 1, 0, 0 },
+	{ "ultipet13ahdmi",	0x21, 0x13, "ULTIPET 1.3AH",	0, 1, 0, 0 },
+};
+#define	NUM_MACHINES	((int)(sizeof(machines) / sizeof(machines[0])))
+
+/* what is emulated, and what is set in the menu for the next start */
+static int machine = MACHINE_DEFAULT;
+static int machine_next = MACHINE_DEFAULT;
+
+static int machine_find(const char *name) {
+	int i;
+	for (i = 0; i < NUM_MACHINES; i++) {
+		if (!strcmp(machines[i].name, name)) return i;
+	}
+	return -1;
+}
+
+/* the hardware that comes with the machine */
+static void machine_hardware(int index, int *hw) {
+	const struct machine_s *m = &machines[index];
+
+	hw[HW_LOW32KFONLY] = 0;
+	hw[HW_CPLD] = 0;
+	hw[HW_EXTRAM] = m->extram;
+	hw[HW_I2C] = m->i2c;
+	hw[HW_I2CSWITCH] = m->i2cswitch;
+	hw[HW_HDMI] = m->hdmi;
+}
+
+/*
+ * Set the identification. The build date in the text is the one of the emulator, also
+ * when it reports a real board, i.e. the date of the executable
+ */
+void upet_machine_apply(void) {
+	char text[CTRL_IDENT_LEN + 1];
+	struct stat st;
+	size_t n;
+
+	n = snprintf(text, sizeof(text), "%s", machines[machine].text);
+	if (stat("/proc/self/exe", &st) == 0) {
+		/* leaves the text as it is, if it does not fit */
+		if (!strftime(text + n, sizeof(text) - n, " %Y%m%d-%H%M", localtime(&st.st_mtime)))
+			text[n] = 0;
+	}
+	ctrl_set_ident(machines[machine].hwid_l, machines[machine].version, text);
+}
+
+int upet_machine_option(const char *name) {
+	int i, index = machine_find(name);
+
+	if (index < 0) {
+		fprintf(stderr, "Unknown machine: '%s'. Known are:", name);
+		for (i = 0; i < NUM_MACHINES; i++) fprintf(stderr, " %s", machines[i].name);
+		fprintf(stderr, "\n");
+		return -1;
+	}
+	machine = machine_next = index;
+	machine_hardware(index, hw_enabled);
+	memcpy(hw_next, hw_enabled, sizeof(hw_next));
+	upet_machine_apply();
+	hw_apply();
+	return 0;
+}
+
+/*
  * Hardware in the menu and in the saved options. Most of it can only be set up
  * when the emulator starts (e.g. the serial ports, or the clock of the CPLD
  * version), so a change is only used after a restart.
@@ -226,7 +315,27 @@ static int hw_toggle(int index) {
 	return CFG_STAY;
 }
 
+static const char *machine_value(int arg) {
+	static char value[40];
+
+	(void) arg;
+	snprintf(value, sizeof(value), "%s%s", machines[machine_next].name,
+		machine_next != machine ? " (after restart)" : "");
+	return value;
+}
+
+/* select the next machine, together with its hardware */
+static int machine_toggle(int arg) {
+	(void) arg;
+	machine_next = (machine_next + 1) % NUM_MACHINES;
+	machine_hardware(machine_next, hw_next);
+	if (machine_next != machine)
+		config_message("Hardware changes are used after a restart (r).");
+	return CFG_STAY;
+}
+
 static cfgmode_t hw_cmds[] = {
+	{ "m", machine_toggle, "Machine that is identified, sets 3, 4, 8-b", machine_value },
 	{ "1", hw_toggle, "UART1        serial port 1", hw_value, HW_UART1 },
 	{ "2", hw_toggle, "UART2        serial port 2", hw_value, HW_UART2 },
 	{ "3", hw_toggle, "LOW32KFONLY  old FPGA: $e802 only maps Fast RAM", hw_value, HW_LOW32KFONLY },
@@ -279,11 +388,39 @@ static int hw_load(const char *value) {
 	return 0;
 }
 
+/* saved separately from the hardware, so this does not change the hardware */
+static void machine_set(int index) {
+	machine_next = index;
+	if (!hw_started) {
+		machine = index;
+		upet_machine_apply();
+	}
+}
+
+static void machine_save(FILE *fp, const char *name) {
+	fprintf(fp, "%s=%s\n", name, machines[machine_next].name);
+}
+
+static int machine_load(const char *value) {
+	int index = machine_find(value);
+
+	if (index < 0) return -1;
+	machine_set(index);
+	return 0;
+}
+
+static void machine_reset(void) {
+	machine_set(MACHINE_DEFAULT);
+}
+
+static const config_saved_t machine_saved = { "machine", machine_save, machine_load, machine_reset };
+
 static const config_saved_t hw_saved = { "hardware", hw_save, hw_load, hw_reset };
 
 static config_t sdcard_pars[] = {
 	{ "sdcard", 'S', "imgpath", sdcard_set_img, "Set the path for the emulated SD card" },
 	{ "rtc", 'C', "imgpath", rtc_set_img, "Set the path for the emulated RTC chip memory" },
+	{ "machine", 'M', "name", upet_machine_option, "Machine to identify as: emulator (default), micropet30b, micropet31a, ultracpu14a, ultracpu20a, ultracpu21a, ultracpu30a, ultracpu31a, ultipet12a, ultipet13a, ultipet13ahdmi. Also sets the matching hardware options, so use -H after it" },
 	{ "hardware", 'H', "list", upet_hardware_option, "UART1,UART2,LOW32KFONLY,CPLD,VIAPIATESTS,REALCLK,USB,EXTRAM,I2C,I2CSWITCH,HDMI enable/disable (-X disables), RTC=yyyymmdd-hhmm" },
 	{ NULL }
 };
@@ -312,6 +449,8 @@ int main(int argc, char *argv[])
 	rtc_init();
 
 	config_register(sdcard_pars);
+	upet_machine_apply();
+	config_register_saved(&machine_saved);
 	config_register_saved(&hw_saved);
 	config_register_cmds(hw_menu);
 	piavia_config_init();

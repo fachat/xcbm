@@ -176,6 +176,7 @@ int main(int argc, char **argv) {
 		for (i = 0; i < 4; i++) {
 			CPUEvent_initialize();
 			cpu->bus->actx.clk = 0;
+			ctrl_wr(0, 0xff);	/* as the boot code does */
 			ctrl_wr(3, i);
 			cpu_cycle_count = 100;
 			timer_handler(0);

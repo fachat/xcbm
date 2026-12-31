@@ -1,4 +1,6 @@
 
+#include <string.h>
+
 #include "types.h"
 
 #include "ctrl.h"
@@ -31,6 +33,81 @@ static byte r4_vidblk;
  */
 static int cpld;
 
+/*
+ * Register banks, selected with $e800. See "Hardware detection" in fpga/README.md:
+ *   $ff	the Micro-/Ulti-PET registers below. Selected by the boot code
+ *   $fe, $fd	readable identification, 14 characters each; $e80f is the next bank
+ *   $e8	open bus. Selected after power-on
+ *   $00	hardware identification
+ * The other banks of the real machines are not emulated: $fc (HSG card), and $fb
+ * (other bus masters). As in an FPGA without them, they cannot be selected.
+ */
+#define	BANK_UPET	0xff
+#define	BANK_TEXT1	0xfe
+#define	BANK_TEXT2	0xfd
+#define	BANK_OPEN	0xe8
+#define	BANK_IDENT	0x00
+
+#define	BANK_CHARS	(CTRL_IDENT_LEN / 2)
+
+#define	IDENT_FORMAT	0xe2
+#define	IDENT_HWID_H	0xaf
+/* feature version: 1 would be with the HSG card */
+#define	IDENT_FEATURES	0x00
+
+static byte reg_bank = BANK_OPEN;
+
+static byte ident_hwid_l;
+static byte ident_version;
+static char ident_text[CTRL_IDENT_LEN + 1];
+
+void ctrl_set_ident(int hwid_l, int version, const char *text) {
+	ident_hwid_l = hwid_l;
+	ident_version = version;
+	memset(ident_text, 0, sizeof(ident_text));
+	strncpy(ident_text, text, CTRL_IDENT_LEN);
+}
+
+static void bank_select(byte bank) {
+	switch (bank) {
+	case BANK_UPET:
+	case BANK_TEXT1:
+	case BANK_TEXT2:
+	case BANK_OPEN:
+	case BANK_IDENT:
+		reg_bank = bank;
+		break;
+	default:
+		break;
+	}
+}
+
+/* read a register in one of the banks other than $ff */
+static byte bank_rd(int reg) {
+	int second = reg_bank == BANK_TEXT2;
+
+	if (reg == 0) return reg_bank;
+
+	switch (reg_bank) {
+	case BANK_IDENT:
+		switch (reg) {
+		case 1: return IDENT_FORMAT;
+		case 2: return ident_hwid_l;
+		case 3: return IDENT_HWID_H;
+		case 4: return ident_version;
+		case 5: return IDENT_FEATURES;
+		case 15: return BANK_TEXT1;
+		default: return 0;
+		}
+	case BANK_TEXT1:
+	case BANK_TEXT2:
+		if (reg == 15) return second ? 0 : BANK_TEXT2;
+		return ident_text[reg - 1 + (second ? BANK_CHARS : 0)];
+	default:
+		return BANK_OPEN;
+	}
+}
+
 void ctrl_set_cpld(int flag) {
 	cpld = flag;
 	r0_vid = 0;
@@ -45,11 +122,15 @@ void ctrl_set_cpld(int flag) {
  * (LOW32KFONLY, CPLD), where it is the unused fourth SPI address.
  */
 int ctrl_is_reg(scnt adr) {
+	if (!cpld && reg_bank != BANK_UPET) return 1;
 	return (adr & 0x08) == 0 || ((adr & 0x0f) == 0x0b && mem_has_hibank());
 }
 
-/* write control ports e800-e807, and e80b (high 32k bank) */
+/* write control ports e800-e807, and e80b (high 32k bank); or the selected register bank */
 void ctrl_wr(scnt adr, scnt val) {
+
+	/* in the other banks, there is only the bank select to write to */
+	if (!cpld && (adr & 0x0f) != 0 && reg_bank != BANK_UPET) return;
 
 	switch (adr & 0x0f) {
 	case 0:
@@ -57,6 +138,8 @@ void ctrl_wr(scnt adr, scnt val) {
 			r0_vid = val;
 			mem_set_vctrl(val);
 			viccy2_set_control(val);
+		} else {
+			bank_select(val);
 		}
 		break;
 	case 1:
@@ -101,7 +184,7 @@ void ctrl_wr(scnt adr, scnt val) {
 }
 
 
-/* read control ports e800-e807, and e80b (high 32k bank) */
+/* read control ports e800-e807, and e80b (high 32k bank); or the selected register bank */
 scnt ctrl_rd(scnt adr) {
 
 	/* The control registers of the CPLD Micro-PET are write-only. What a
@@ -111,9 +194,11 @@ scnt ctrl_rd(scnt adr) {
 	if (cpld && (adr & 0x0f) < 8)
 		return 0;
 
+	if (!cpld && reg_bank != BANK_UPET) return bank_rd(adr & 0x0f);
+
 	switch (adr & 0x0f) {
 	case 0:
-		return 0xff;
+		return reg_bank;
 	case 1:
 		return r1_memmap;
 	case 2:

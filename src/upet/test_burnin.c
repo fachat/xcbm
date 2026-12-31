@@ -7,7 +7,7 @@
  * screen is printed to stdout, together with a trace of PC samples, so a
  * hang can be located.
  *
- * usage: test_burnin [-H hwopts] [-R spi.rom] [-d romdir] [-k keys]
+ * usage: test_burnin [--machine=name] [-H hwopts] [-R spi.rom] [-d romdir] [-k keys]
  *                    [-K runkeys] [-p cycles] [-8 0:dir]
  *                    <prgfile> <inject_cycles> <stop_cycles> [start_addr]
  *
@@ -59,6 +59,8 @@
 #include "usbinput.h"
 
 int upet_hardware_option(const char *list);
+int upet_machine_option(const char *name);
+void upet_machine_apply(void);
 void upet_rtc_set_clock(void);
 
 static const char *keys = "";
@@ -78,6 +80,7 @@ static int set_dump(const char *k) {
 static int set_press(const char *k) { press_interval = strtoul(k, NULL, 0); return 0; }
 
 static config_t hw_pars[] = {
+	{ "machine", 0, "name", upet_machine_option, "machine to identify as, before -H" },
 	{ "hardware", 'H', "list", upet_hardware_option, "hardware options" },
 	{ "keys", 'k', "keys", set_keys, "keys to type at 3M cycles (e.g. boot menu choice, ^ shifts the next key, | is RETURN)" },
 	{ "runkeys", 'K', "keys", set_run_keys, "keys to type 1M cycles after the PRG is loaded (e.g. run|)" },
@@ -262,6 +265,7 @@ int main(int argc, char *argv[]) {
 	mem_init();
 
 	config_register(hw_pars);
+	upet_machine_apply();
 	optind = config_parse(argc, argv);
 	if (optind < 0) return 2;
 	if (argc - optind < 3) {

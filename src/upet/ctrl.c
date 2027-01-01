@@ -18,6 +18,7 @@
 #include "viccy2.h"
 #include "i2c.h"
 #include "hsg.h"
+#include "hal.h"
 
 /* read-back values */
 
@@ -106,7 +107,7 @@ static byte bank_rd(int reg) {
 		default: return 0;
 		}
 	case BANK_EXT:
-		return (reg == 1 && hsg_is_enabled()) ? 0x01 : 0;
+		return reg == 1 ? (hsg_is_enabled() ? 0x01 : 0) | (hal_is_enabled() ? 0x02 : 0) : 0;
 	case BANK_TEXT1:
 	case BANK_TEXT2:
 		if (reg == 15) return second ? 0 : BANK_TEXT2;
@@ -139,7 +140,10 @@ void ctrl_wr(scnt adr, scnt val) {
 
 	/* in the other banks, there are only the bank select and the HSG card to write to */
 	if (!cpld && (adr & 0x0f) != 0 && reg_bank != BANK_UPET) {
-		if (reg_bank == BANK_EXT && (adr & 0x0f) == 1) hsg_set_enable(val);
+		if (reg_bank == BANK_EXT && (adr & 0x0f) == 1) {
+			hsg_set_enable(val);
+			hal_set_enable(val);
+		}
 		return;
 	}
 

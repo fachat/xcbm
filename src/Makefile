@@ -62,6 +62,7 @@ UPETOBJ = 	upet/upetemu.o \
 		upet/upetvideo.o \
 		upet/viccy2.o \
 		upet/hsg.o \
+		upet/hal.o \
 		ef936x.o \
 		upet/sdlkeys.o \
 		upet/ctrl.o \
@@ -164,6 +165,13 @@ test-viccy2:
 test-hsg:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_hsg.c upet/hsg.c ef936x.c \
+		upet/viccy2.c upet/upetmem.c upet/ctrl.c upet/hal.c && "$$tmp"
+
+# HAL PCG-6500, with the register banks and the display
+# (hsg.c and ef936x.c only because ctrl.c and viccy2.c use them)
+test-hal:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) $(CFLAGS) -I. $(SDLINCLUDE) -o "$$tmp" upet/test_hal.c upet/hal.c upet/hsg.c ef936x.c \
 		upet/viccy2.c upet/upetmem.c upet/ctrl.c && "$$tmp"
 
 test-uart:
@@ -229,7 +237,7 @@ test-upet-close:
 test-updemo:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	$(CC) $(CFLAGS) -I. -Iupet -I../lib65816 -I../lib65816/build $(SDLINCLUDE) \
-		-o "$$tmp" upet/test_updemo.c upet/upetmem.c upet/ctrl.c \
+		-o "$$tmp" upet/test_updemo.c upet/upetmem.c upet/ctrl.c upet/hal.c \
 		upet/viccy2.c upet/hsg.c ef936x.c upet/i2c.c pca9665.c i2cswitch.c hdmimon.c \
 		emu65816.c ../lib65816.a && "$$tmp" ../tests/updemo
  

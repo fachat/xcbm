@@ -48,17 +48,19 @@ void upet_sdl_text_event(const char *text) {
 	const unsigned char *p = (const unsigned char *)text;
 	int shifted = (ctrl_left || ctrl_right) && !(alt_left || alt_right);
 	int repeat_slot = repeat_text_slot;
-	int digit_slot = last_key;
+	int key_slot = last_key;
 	repeat_text_slot = -1;
-	if (repeat_slot < 0 && digit_slot >= 30 && digit_slot <= 39 &&
+	if (repeat_slot < 0 && key_slot >= 30 && key_slot <= 39 &&
 	    (shift_left || shift_right) && key_menu_digits()) {
 		/* boot menu: Shift with a digit key is PET shift + digit,
 		   whatever character the host layout makes of it */
-		key_host_text("1234567890"[digit_slot - 30], 1);
-		pending_key[digit_slot] = 0;
+		key_host_text_hold("1234567890"[key_slot - 30], 1, key_slot);
+		pending_key[key_slot] = 0;
 		last_key = -1;
 		return;
 	}
+	/* the key is already down, so a repeat by the host is not needed */
+	if (repeat_slot >= 0 && key_host_is_held(repeat_slot)) return;
 	if (repeat_slot < 0) {
 		if (last_key >= 0) pending_key[last_key] = 0;
 		last_key = -1;
@@ -67,6 +69,8 @@ void upet_sdl_text_event(const char *text) {
 		if (*p >= 32 && *p <= 126) {
 			if (repeat_slot >= 0)
 				key_host_text_repeat(*p, shifted, repeat_slot);
+			else if (key_slot >= 0 && !p[1])
+				key_host_text_hold(*p, shifted, key_slot);
 			else
 				key_host_text(*p, shifted);
 		} else if (*p >= 128 && (*p & 0xc0) != 0x80) {
@@ -96,6 +100,7 @@ void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 	if (pressed == 2) {
 		repeat_text_slot = (keycode >= 32 && keycode < 127) ||
 			(scancode >= 84 && scancode <= 99) ? scancode : -1;
+		key_host_repeat(scancode);
 		return;
 	}
 	if (pressed || repeat_text_slot == scancode) repeat_text_slot = -1;
@@ -158,7 +163,9 @@ void upet_sdl_key_event(int keycode, int scancode, int pressed) {
 	if (key >= 32 && key < 127) {
 		pending_key[scancode] = key;
 		last_key = scancode;
-	} else if (key >= 0) {
+	} else if (key == KEY_HOST_SHIFT_LEFT || key == KEY_HOST_SHIFT_RIGHT) {
 		key_host_event(scancode, key, 1);
+	} else if (key >= 0) {
+		key_host_press(scancode, key);
 	}
 }

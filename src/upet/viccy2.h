@@ -4,6 +4,8 @@
 void viccy2_init(alarm_context_t *ctx, uchar *memory, int display_available);
 void viccy2_set_control(uchar value);
 void viccy2_set_charset(uchar value);
+/* HAL PCG-6500 on: the character set comes from this 8k block, not from r28 */
+void viccy2_set_hal(int on, int block);
 /* CPLD Micro-PET: only CRTC R9 and R12, no colour, 640x480 60 Hz */
 void viccy2_set_cpld(int flag);
 int viccy2_is_cpld(void);

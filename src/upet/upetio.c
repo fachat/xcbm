@@ -17,6 +17,7 @@
 #include "via.h"
 #include "parallel.h"
 #include "piavia.h"
+#include "hal.h"
 #include "viccy2.h"
 
 #include "ctrl.h"
@@ -29,6 +30,7 @@
 int io_init(BUS *bus) {
 
 	if (piavia_init(bus)) return -1;
+	piavia_set_pa_hook(hal_pa);
 	i2c_init(bus);
 	return upet_serial_init(bus);
 }

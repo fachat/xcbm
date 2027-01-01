@@ -64,15 +64,15 @@ int main(void)
 	push_key(SDL2_KEYDOWN, 0);
 	push_text("a");
 	pump();
-	advance_clock(&bus.actx, 20000);
+	advance_clock(&bus.actx, KEY_INTERVAL);
 	assert(key_read_cols(4) == 0xfe);
-	advance_clock(&bus.actx, 20000);
+	advance_clock(&bus.actx, KEY_INTERVAL);
 	for (i = 0; i < 50; i++) {
 		push_key(SDL2_KEYDOWN, 1);
 		push_text("a");
 	}
 	pump();
-	advance_clock(&bus.actx, 20000);
+	advance_clock(&bus.actx, KEY_INTERVAL);
 	assert(key_read_cols(4) == 0xfe);
 	/* SDL may deliver the repeat keydown and its text in separate polls. */
 	push_key(SDL2_KEYDOWN, 1);
@@ -86,13 +86,14 @@ int main(void)
 	push_text("b");
 	push_key(SDL2_KEYUP, 0);
 	pump();
+	advance_clock(&bus.actx, 4000);	/* next scan */
 	assert(key_read_cols(4) == 0xff);
-	advance_clock(&bus.actx, 20000);
+	advance_clock(&bus.actx, KEY_INTERVAL);
 	assert(key_read_cols(6) == 0xfb);
-	advance_clock(&bus.actx, 20000);
+	advance_clock(&bus.actx, KEY_INTERVAL);
 	for (i = 0; i < 10; i++) {
 		assert(key_read_cols(4) == 0xff && key_read_cols(6) == 0xff);
-		advance_clock(&bus.actx, 20000);
+		advance_clock(&bus.actx, KEY_INTERVAL);
 	}
 	puts("SDL repeat event integration passed");
 	return 0;

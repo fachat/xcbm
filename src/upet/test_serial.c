@@ -23,6 +23,8 @@ char *logout_x(const char *file, int line, int level, char *fmt, ...) {
 }
 void cpu_set_irq(scnt mask, uchar flag) { if (flag) irqs |= mask; else irqs &= ~mask; }
 int piavia_init(BUS *bus) { (void)bus; return 0; }
+void piavia_set_pa_hook(void (*hook)(uchar pa)) { (void)hook; }
+void hal_pa(uchar pa) { (void)pa; }
 void pia_wr(PIA *p, uchar reg, uchar val) { (void)p; (void)reg; (void)val; }
 uchar pia_rd(PIA *p, uchar reg) { (void)p; (void)reg; return 0x55; }
 void via_wr(VIA *p, scnt reg, uchar val) { (void)p; (void)reg; (void)val; }

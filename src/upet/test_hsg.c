@@ -365,7 +365,7 @@ static void test_card(void) {
 
 	reg(63, 255);
 	g(16, 0); g(17, 1); g(18, 0); g(19, 1); g(20, 0); g(21, 0); g(22, 64);
-	bank(0xfc, 1, 0xff);
+	bank(0xfc, 1, 0x01);
 	poke(0xe800, 0xfc);
 	assert(peek(0xe801) == 1);
 	poke(0xe800, 0xff);

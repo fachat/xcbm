@@ -272,7 +272,7 @@ void config_toggle_trace() {
 
 /* saved options */
 
-#define	MAX_SAVED	8
+#define	MAX_SAVED	16
 #define	MAX_PATH	1024
 
 static const config_saved_t *saved_list[MAX_SAVED];
@@ -705,7 +705,7 @@ static cfgmode_t window_cmds[] = {
 };
 
 /* additional commands of a specific emulator */
-#define	MAX_TABLES	8
+#define	MAX_TABLES	12
 static cfgmode_t *tables[MAX_TABLES] = { cmds };
 static int num_tables = 1;
 
@@ -717,8 +717,8 @@ void config_register_cmds(cfgmode_t *cmds) {
 
 /*************************************************************************/
 
-#define	MENU_MAX_ITEMS	16
-#define	MENU_FIRST_ROW	2
+#define	MENU_MAX_ITEMS	17	/* as many as fit on the screen */
+#define	MENU_FIRST_ROW	1
 #define	MENU_VALUE_COL	60
 
 /* menu items, first the settings, then the actions */

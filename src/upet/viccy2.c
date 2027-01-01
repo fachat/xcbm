@@ -226,6 +226,14 @@ void viccy2_set_charset(uchar value) {
 	charset = value & 1;
 }
 
+static int hal_on, hal_block;
+
+void viccy2_set_hal(int on, int block) {
+	run_video();
+	hal_on = on;
+	hal_block = block & 7;
+}
+
 static unsigned int address(const uchar *p) {
 	return (p[0] << 8) | p[1];
 }
@@ -513,7 +521,7 @@ static unsigned int fetch_cell(int col, uchar *attrp) {
 	if (mode & 2) {
 		bits = vram[addr];
 	} else {
-		bits = vis_line_of_char ? vram[(((regs[28] & 0xe0) << 8) +
+		bits = vis_line_of_char ? vram[((hal_on ? hal_block << 13 : (regs[28] & 0xe0) << 8) +
 			(charset ^ ((mode & 1) & (attr >> 7))) * 4096 + vram[addr] * 16 + rcline_cnt) & 0xffff] : 0;
 		cursor = crsr_active && addr == address(&regs[14]);
 	}

@@ -205,8 +205,15 @@ static void via_set_cb2(uchar flag, CLOCK clock) {
 	if (fixture) fixture_update();
 }
 
+static void (*pa_hook)(uchar pa);
+
+void piavia_set_pa_hook(void (*hook)(uchar pa)) {
+	pa_hook = hook;
+}
+
 static void via_set_out(uchar data, uchar dir) {
-	(void) data; (void) dir;
+	// pin levels: driven, or pulled up
+	if (pa_hook) pa_hook(data | (uchar) ~dir);
 	if (fixture) fixture_update();
 }
 
@@ -331,7 +338,76 @@ static cfgmode_t sound_cmds[] = {
 	{ NULL }
 };
 
+// ----------
+// key repeat: command line, menu and saved option
+
+static const struct { const char *name, *text; } repeat_modes[] = {
+	[KEY_REPEAT_OFF] =	{ "off", "off (only by the ROM)" },
+	[KEY_REPEAT_CURSOR] =	{ "cursor", "cursor keys" },
+	[KEY_REPEAT_ALL] =	{ "all", "all keys" }
+};
+#define	REPEAT_MODES	3
+
+static int repeat_mode = KEY_REPEAT_OFF;
+
+static void repeat_switch(int mode) {
+	repeat_mode = mode;
+	key_set_repeat(mode);
+}
+
+static int repeat_load(const char *value) {
+	int i;
+
+	for (i = 0; i < REPEAT_MODES; i++) {
+		if (!strcmp(value, repeat_modes[i].name)) {
+			repeat_switch(i);
+			return 0;
+		}
+	}
+	return -1;
+}
+
+static void repeat_save(FILE *fp, const char *name) {
+	fprintf(fp, "%s=%s\n", name, repeat_modes[repeat_mode].name);
+}
+
+static void repeat_reset(void) {
+	repeat_switch(KEY_REPEAT_OFF);
+}
+
+static int repeat_param(const char *par) {
+	if (repeat_load(par)) {
+		printf("Key repeat must be 'off', 'cursor' or 'all'\n");
+		return -1;
+	}
+	return 0;
+}
+
+static int repeat_next(int arg) {
+	repeat_switch((repeat_mode + 1) % REPEAT_MODES);
+	return CFG_STAY;
+}
+
+static const char *repeat_value(int arg) {
+	return repeat_modes[repeat_mode].text;
+}
+
+static const config_saved_t repeat_saved = { "key-repeat", repeat_save, repeat_load, repeat_reset };
+
+static config_t repeat_pars[] = {
+	{ "key-repeat", 'k', "off|cursor|all", repeat_param, "key repeat in the display window: off (only what the ROM repeats, default), only the cursor keys, or all keys" },
+	{ NULL }
+};
+
+static cfgmode_t repeat_cmds[] = {
+	{ "k", repeat_next, "Key repeat (in the display window)", repeat_value },
+	{ NULL }
+};
+
 void piavia_config_init(void) {
+	config_register(repeat_pars);
+	config_register_saved(&repeat_saved);
+	config_register_cmds(repeat_cmds);
 	config_register(sound_pars);
 	config_register_saved(&sound_saved);
 	config_register_cmds(sound_cmds);

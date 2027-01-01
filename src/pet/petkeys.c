@@ -55,7 +55,21 @@ keytab ktab[];
 
 extern keytab stop;
 
-#define KEY_INTERVAL 20000 /* 20 ms, longer than a 60 Hz keyboard scan */
+/*
+ * A scan of the matrix takes up to about 2 ms, and must not see any changes: a key in one of the
+ * first rows could otherwise be combined with the shift key as it is after the change. E.g. "!"
+ * with the host Shift still held would become a shifted "!". So, key_read_cols() works on
+ * a copy, which is only updated when this time has passed since the last update.
+ */
+#define KEY_SCAN_TIME 4000
+static uchar scanned[NUM_ROWS];
+/* the same, but with the keys up that are just repeated, see key_host_repeat() */
+static uchar prb_repeat[NUM_ROWS], scanned_repeat[NUM_ROWS];
+static int scan_row;		/* last row of a scan that started with row 0, or -1 */
+static CLOCK scan_start;
+static int scan_valid;
+static alarm_context_t *key_context;
+
 #define HOST_KEYS 512
 #define HOST_TEXT_SLOT (HOST_KEYS - 1)
 #define HOST_TEXT_CAPACITY 128
@@ -66,32 +80,60 @@ static struct {
 	keytab *key;
 	int seen, released;
 	int digit_shift;
+	int id;			/* character or KEY_HOST_* */
+	int repeat;		/* REPEAT_* */
 } host_keys[HOST_KEYS];
 static keytab *terminal_key;
 static keytab host_shift_left, host_shift_right;
-static struct { int key, shifted, repeat_slot; } text_queue[HOST_TEXT_CAPACITY];
+static struct { int key, shifted, repeat_slot, hold_slot; } text_queue[HOST_TEXT_CAPACITY];
 static unsigned int text_head, text_count;
 static int text_active;
 static int text_repeat_slot;
+static int text_hold_slot;
+
+/*
+ * Host keys with a character that are held down. Such a character is first typed like any
+ * other text, so none is lost when they come fast. Then the PET key stays down in the slot of
+ * the host key, e.g. for games that read the matrix.
+ * While typing fast, the next key is often pressed before the last one is released. The PET
+ * ROMs only handle one key at a time, so a new key hides those that were only pressed just
+ * before. Those that are down for longer are not affected, e.g. to move and fire.
+ */
+#define TYPING_TIME 200000
+static struct {
+	int down;
+	int hidden;
+	CLOCK since;
+} held[HOST_KEYS];
 static int terminal_queue[TERMINAL_QUEUE_CAPACITY];
 static unsigned int terminal_count;
 static int terminal_repeat_key, terminal_repeat_active, terminal_idle_ticks;
 
-static void update_matrix(void) {
+/* repeat of a host key: it has to go up for some time, and is down again after this */
+enum { REPEAT_NONE, REPEAT_WANTED, REPEAT_UP };
+static int repeat_mode = KEY_REPEAT_OFF;
+
+static int is_up(int slot, int repeat) {
+	return held[slot].hidden || (repeat && host_keys[slot].repeat == REPEAT_UP);
+}
+
+static void build_matrix(uchar *prb, int repeat) {
 	int i, j, digit = 0, shifted = 0;
-	memset(prb, 0xff, sizeof(prb));
+	memset(prb, 0xff, NUM_ROWS);
 	if (terminal_key) {
 		for (j = 0; j < terminal_key->cnt; j++)
 			prb[terminal_key->k[j].row] &= terminal_key->k[j].col;
 	}
 	for (i = 0; i < HOST_KEYS; i++) {
-		if (host_keys[i].key && host_keys[i].digit_shift) {
+		if (host_keys[i].key && host_keys[i].digit_shift && !is_up(i, repeat)) {
 			digit = 1;
 			if (host_keys[i].digit_shift == 2) shifted = 1;
 		}
 	}
 	for (i = 0; i < HOST_KEYS; i++) {
 		keytab *k = host_keys[i].key;
+		if (is_up(i, repeat))
+			continue;
 		if (digit && (k == &host_shift_left || k == &host_shift_right))
 			continue;
 		if (k)
@@ -105,10 +147,16 @@ static void update_matrix(void) {
 			prb[host_shift_left.k[j].row] &= host_shift_left.k[j].col;
 }
 
+static void update_matrix(void) {
+	build_matrix(prb, 0);
+	build_matrix(prb_repeat, 1);
+}
+
 void key_host_event(int slot, int key, int pressed) {
 	int curses_key = 0, i;
 	keytab *k = NULL;
 	if (slot < 0 || slot >= HOST_KEYS) return;
+	held[slot].down = held[slot].hidden = 0;
 	if (!pressed) {
 		if (host_keys[slot].seen) host_keys[slot].key = NULL;
 		else host_keys[slot].released = 1;
@@ -139,6 +187,8 @@ void key_host_event(int slot, int key, int pressed) {
 	host_keys[slot].key = k;
 	host_keys[slot].seen = host_keys[slot].released = 0;
 	host_keys[slot].digit_shift = 0;
+	host_keys[slot].id = key;
+	host_keys[slot].repeat = REPEAT_NONE;
 	update_matrix();
 }
 
@@ -159,15 +209,15 @@ void key_host_digit_event(int slot, int key, int shifted, int pressed) {
 
 void key_host_release_all(void) {
 	memset(host_keys, 0, sizeof(host_keys));
+	memset(held, 0, sizeof(held));
 	text_head = text_count = text_active = 0;
 	update_matrix();
 }
 
-static void enqueue_host_text(int key, int shifted, int repeat_slot) {
+static void enqueue_host_text(int key, int shifted, int repeat_slot, int hold_slot) {
 	unsigned int tail;
 	unsigned int i;
-	if (key < 32 || key > 126) return;
-	if (ktab[key].cnt == 0) {
+	if (key < 128 && ktab[key].cnt == 0) {
 		logout(0, "SDL keyboard: ASCII character %d is not mapped", key);
 		return;
 	}
@@ -184,15 +234,92 @@ static void enqueue_host_text(int key, int shifted, int repeat_slot) {
 	text_queue[tail].key = key;
 	text_queue[tail].shifted = shifted;
 	text_queue[tail].repeat_slot = repeat_slot;
+	text_queue[tail].hold_slot = hold_slot;
 	text_count++;
 }
 
+static int is_text(int key) {
+	return key >= 32 && key <= 126;
+}
+
 void key_host_text(int key, int shifted) {
-	enqueue_host_text(key, shifted, -1);
+	if (!is_text(key)) return;
+	enqueue_host_text(key, shifted, -1, -1);
+}
+
+static CLOCK key_clock(void) {
+	return key_context ? key_context->clk : 0;
+}
+
+static void enqueue_held(int key, int shifted, int slot) {
+	held[slot].down = 1;
+	held[slot].hidden = 0;
+	held[slot].since = key_clock();
+	enqueue_host_text(key, shifted, -1, slot);
+}
+
+void key_host_press(int slot, int key) {
+	if (slot < 0 || slot >= HOST_TEXT_SLOT) return;
+	if (text_count || text_active) enqueue_held(key, 0, slot);
+	else key_host_event(slot, key, 1);
+}
+
+void key_host_text_hold(int key, int shifted, int slot) {
+	if (!is_text(key)) return;
+	if (slot < 0 || slot >= HOST_TEXT_SLOT) {
+		key_host_text(key, shifted);
+		return;
+	}
+	enqueue_held(key, shifted, slot);
+}
+
+int key_host_is_held(int slot) {
+	return slot >= 0 && slot < HOST_KEYS && held[slot].down;
+}
+
+/* hide the held keys for a new one, or show them again when they are held for longer */
+static void update_held(int new_key) {
+	int i;
+	CLOCK now = key_clock();
+	for (i = 0; i < HOST_KEYS; i++) {
+		if (!held[i].down) continue;
+		if (now - held[i].since >= TYPING_TIME) held[i].hidden = 0;
+		else if (new_key) held[i].hidden = 1;
+	}
+}
+
+/* the character has been typed, but the host key is still down */
+static void hold_text_key(int slot) {
+	host_keys[slot] = host_keys[HOST_TEXT_SLOT];
+	host_keys[slot].seen = 1;
+	host_keys[slot].released = 0;
 }
 
 void key_host_text_repeat(int key, int shifted, int slot) {
-	enqueue_host_text(key, shifted, slot);
+	if (!is_text(key) || repeat_mode != KEY_REPEAT_ALL) return;
+	enqueue_host_text(key, shifted, slot, -1);
+}
+
+void key_set_repeat(int mode) {
+	repeat_mode = mode;
+}
+
+void key_host_repeat(int slot) {
+	int id;
+	if (slot < 0 || slot >= HOST_TEXT_SLOT || !host_keys[slot].key) return;
+	if (host_keys[slot].released || host_keys[slot].repeat != REPEAT_NONE) return;
+	id = host_keys[slot].id;
+	if (id == KEY_HOST_SHIFT_LEFT || id == KEY_HOST_SHIFT_RIGHT) return;
+	if (repeat_mode == KEY_REPEAT_ALL ||
+	    (repeat_mode == KEY_REPEAT_CURSOR && id >= KEY_HOST_UP && id <= KEY_HOST_RIGHT))
+		host_keys[slot].repeat = REPEAT_WANTED;
+}
+
+/* each state is there for one interval, so that the scan of the ROM sees it */
+static void update_repeat(void) {
+	int i;
+	for (i = 0; i < HOST_KEYS; i++)
+		host_keys[i].repeat = host_keys[i].repeat == REPEAT_WANTED ? REPEAT_UP : REPEAT_NONE;
 }
 
 void key_host_cancel_repeat(int slot) {
@@ -286,7 +413,20 @@ static keytab *menu_digit_key(int key) {
 
 
 uchar key_read_cols(uchar row) {
-	return prb[row];
+	CLOCK now = key_clock();
+
+	if (!scan_valid || now < scan_start || now - scan_start >= KEY_SCAN_TIME) {
+		memcpy(scanned, prb, sizeof(scanned));
+		memcpy(scanned_repeat, prb_repeat, sizeof(scanned_repeat));
+		scan_start = now;
+		scan_valid = 1;
+	}
+	/* Only a scan of the matrix from row 0, like in the ROMs, sees the repeat of a key. For
+	   a game that just reads the row it needs, the key stays down */
+	if (row == 0) scan_row = 0;
+	else if (scan_row >= 0 && row == scan_row + 1) scan_row = row;
+	else if (row != scan_row) scan_row = -1;
+	return scan_row >= 0 ? scanned_repeat[row] : scanned[row];
 }
 
 static int (*char_hook)(int key);
@@ -342,13 +482,22 @@ void key_irq(scnt adr) {
 		else if (host_keys[i].key)
 			host_keys[i].seen = 1;
 	}
+	update_held(0);
+	update_repeat();
 	if (text_active) {
+		if (key_host_is_held(text_hold_slot)) hold_text_key(text_hold_slot);
 		host_keys[HOST_TEXT_SLOT].key = NULL;
 		text_active = 0;
 	} else if (text_count) {
+		update_held(1);
+		text_hold_slot = text_queue[text_head].hold_slot;
+		if (text_hold_slot >= 0) held[text_hold_slot].hidden = 0;
 		text_repeat_slot = text_queue[text_head].repeat_slot;
-		key_host_digit_event(HOST_TEXT_SLOT, text_queue[text_head].key,
-			text_queue[text_head].shifted, 1);
+		if (is_text(text_queue[text_head].key))
+			key_host_digit_event(HOST_TEXT_SLOT, text_queue[text_head].key,
+				text_queue[text_head].shifted, 1);
+		else
+			key_host_event(HOST_TEXT_SLOT, text_queue[text_head].key, 1);
 		text_head = (text_head + 1) % HOST_TEXT_CAPACITY;
 		text_count--;
 		text_active = 1;
@@ -377,12 +526,17 @@ void key_init(BUS *bus) {
 	
 	for(i=0;i<NUM_ROWS;i++) { 
 		prb[i]=0xff; 
+		prb_repeat[i]=0xff;
 	}
 	memset(host_keys, 0, sizeof(host_keys));
+	memset(held, 0, sizeof(held));
 	terminal_key = NULL;
 	text_head = text_count = text_active = 0;
 	terminal_count = terminal_repeat_active = terminal_idle_ticks = 0;
 
+	key_context = &bus->actx;
+	scan_valid = 0;
+	scan_row = -1;
 	alarm_register(&bus->actx, &key_alarm);
 	set_alarm_clock(&key_alarm, 0);
 }

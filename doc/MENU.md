@@ -12,6 +12,7 @@ The emulated machine does not see this key.
 |---|---|
 | t | trace mode on / off (output in the log file) |
 | h | `xupet`: hardware options, see below |
+| k | key repeat in the display window: off, cursor keys, all keys (`-k` at the start, not in `xcbm64`) |
 | u | `xupet` with `-U`: switch the keys between USB and PET keyboard |
 | d | `xupet` with `-U`: disconnect / connect the USB port |
 | f | full screen on / off, only with a display window (`-f` at the start) |
@@ -38,6 +39,7 @@ main menu.
 - the breakpoints, enabled and disabled ones
 - the trace mode (`-t`)
 - the key that opens the menu (`-e`)
+- the key repeat (`-k`)
 - full screen (`-f`)
 
 At the next start, they are loaded before the command line is evaluated. So an
